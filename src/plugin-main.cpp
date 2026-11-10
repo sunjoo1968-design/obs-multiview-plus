@@ -23,6 +23,7 @@
 #include <QPointer>
 #include <QSaveFile>
 #include <QScreen>
+#include <QWindow>
 #include <QToolBar>
 #include <QLabel>
 #include <QStatusBar>
@@ -36,9 +37,12 @@ MODULE_EXPORT const char *obs_module_description(void)
 MODULE_EXPORT const char *obs_module_name(void) { return mv::WindowTitle; }
 
 namespace {
-QString settingsPath()
+constexpr int WindowCount = 2;
+
+// Window 1 keeps the original file name so existing layouts stay valid.
+QString settingsPath(int index)
 {
-	char *path = obs_module_config_path("layout.json");
+	char *path = obs_module_config_path(index == 1 ? "layout.json" : "layout-2.json");
 	QString result = QString::fromUtf8(path ? path : "");
 	bfree(path);
 	return result;
@@ -61,13 +65,13 @@ bool readLayout(const QString &path, mv::LayoutConfig &config, QString *error)
 		return false;
 	}
 	if (file.size() > 1024 * 1024) {
-		*error = QStringLiteral("설정 파일이 너무 큽니다.");
+		*error = QStringLiteral("Die Einstellungsdatei ist zu groß.");
 		return false;
 	}
 	QJsonParseError parseError;
 	const auto doc = QJsonDocument::fromJson(file.readAll(), &parseError);
 	if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
-		*error = QStringLiteral("올바른 JSON 설정 파일이 아닙니다.");
+		*error = QStringLiteral("Das ist keine gültige JSON-Einstellungsdatei.");
 		return false;
 	}
 	return mv::fromJson(doc.object(), config, error);
@@ -121,33 +125,46 @@ private:
 
 class MultiviewWindow final : public QMainWindow {
 public:
-	MultiviewWindow() : QMainWindow(nullptr)
+	explicit MultiviewWindow(int index) : QMainWindow(nullptr), index(index)
 	{
-		setWindowTitle(QString::fromUtf8(mv::WindowTitle));
+		QString title = QString::fromUtf8(mv::WindowTitle);
+		if (index != 1)
+			title += QStringLiteral(" | Fenster %1").arg(index);
+		setWindowTitle(title);
+#ifdef Q_OS_MACOS
+		// Reusing a closed window and its native video views crashed OBS on macOS when
+		// reopening. Build a fresh window each time instead; the layout is reloaded
+		// from layout.json.
+		setAttribute(Qt::WA_DeleteOnClose);
+#endif
 		auto *identity = new QLabel(QString::fromUtf8(mv::Identity), this);
 		identity->setObjectName("creatorVersionLabel");
 		identity->setTextFormat(Qt::PlainText);
 		statusBar()->setSizeGripEnabled(false);
 		statusBar()->addPermanentWidget(identity);
 		resize(1280, 780);
-		config = mv::defaultLayout();
+		// Window 2 starts as a free 4x4 grid for 16 scenes; window 1 as the ATEM-style layout.
+		config = index == 1 ? mv::defaultLayout() : mv::presetLayout(QStringLiteral("grid16"), false);
+		if (index != 1)
+			for (auto &tile : config.tiles)
+				tile.kind = mv::TileKind::Empty; // all 16 tiles free for scenes
 		QString error;
-		if (QFile::exists(settingsPath()) && !readLayout(settingsPath(), config, &error))
+		if (QFile::exists(settingsPath(index)) && !readLayout(settingsPath(index), config, &error))
 			blog(LOG_WARNING, "[multiview-plus] Config load failed: %s", error.toUtf8().constData());
 		canvas = new Canvas(this);
 		setCentralWidget(canvas);
-		toolbar = addToolBar(QStringLiteral("멀티뷰"));
+		toolbar = addToolBar(QStringLiteral("Multiview"));
 		toolbar->setMovable(false);
-		auto *settings = toolbar->addAction(QStringLiteral("레이아웃 설정"));
+		auto *settings = toolbar->addAction(QStringLiteral("Layout-Einstellungen"));
 		connect(settings, &QAction::triggered, this, [this] { edit(); });
-		auto *save = toolbar->addAction(QStringLiteral("프리셋 내보내기"));
+		auto *save = toolbar->addAction(QStringLiteral("Preset exportieren"));
 		connect(save, &QAction::triggered, this, [this] {
-			auto path = QFileDialog::getSaveFileName(this, QStringLiteral("레이아웃 저장"), "multiview.json", "JSON (*.json)");
-			if (!path.isEmpty() && !writeLayout(path, config)) warn(QStringLiteral("설정 파일을 저장하지 못했습니다."));
+			auto path = QFileDialog::getSaveFileName(this, QStringLiteral("Layout speichern"), "multiview.json", "JSON (*.json)");
+			if (!path.isEmpty() && !writeLayout(path, config)) warn(QStringLiteral("Die Einstellungsdatei konnte nicht gespeichert werden."));
 		});
-		auto *load = toolbar->addAction(QStringLiteral("프리셋 가져오기"));
+		auto *load = toolbar->addAction(QStringLiteral("Preset importieren"));
 		connect(load, &QAction::triggered, this, [this] {
-			auto path = QFileDialog::getOpenFileName(this, QStringLiteral("레이아웃 열기"), {}, "JSON (*.json)");
+			auto path = QFileDialog::getOpenFileName(this, QStringLiteral("Layout öffnen"), {}, "JSON (*.json)");
 			if (path.isEmpty()) return;
 			auto candidate = config;
 			QString error;
@@ -158,7 +175,7 @@ public:
 		monitors = new QComboBox(toolbar);
 		toolbar->addWidget(monitors);
 		refreshMonitors();
-		auto *fullscreen = toolbar->addAction(QStringLiteral("전체 화면"));
+		auto *fullscreen = toolbar->addAction(QStringLiteral("Vollbild"));
 		connect(fullscreen, &QAction::triggered, this, [this] { enterFullscreen(); });
 		connect(qApp, &QGuiApplication::screenAdded, this, [this](QScreen *) { refreshMonitors(); });
 		connect(qApp, &QGuiApplication::screenRemoved, this, [this](QScreen *) {
@@ -168,9 +185,9 @@ public:
 		setContextMenuPolicy(Qt::CustomContextMenu);
 		connect(this, &QWidget::customContextMenuRequested, this, [this](QPoint pos) {
 			QMenu menu(this);
-			menu.addAction(QStringLiteral("레이아웃 설정"), this, [this] { edit(); });
-			menu.addAction(QStringLiteral("창 모드 (Esc)"), this, [this] { leaveFullscreen(); });
-			menu.addAction(QStringLiteral("닫기"), this, [this] { close(); });
+			menu.addAction(QStringLiteral("Layout-Einstellungen"), this, [this] { edit(); });
+			menu.addAction(QStringLiteral("Fenstermodus (Esc)"), this, [this] { leaveFullscreen(); });
+			menu.addAction(QStringLiteral("Schließen"), this, [this] { close(); });
 			menu.exec(mapToGlobal(pos));
 		});
 		canvas->apply(config);
@@ -185,10 +202,10 @@ protected:
 	void closeEvent(QCloseEvent *event) override { canvas->suspend(); QMainWindow::closeEvent(event); }
 	void showEvent(QShowEvent *event) override { QMainWindow::showEvent(event); canvas->resume(); }
 private:
-	void warn(const QString &message) { QMessageBox::warning(this, QStringLiteral("멀티뷰 설정"), message); }
+	void warn(const QString &message) { QMessageBox::warning(this, QStringLiteral("Multiview-Einstellungen"), message); }
 	void apply(const mv::LayoutConfig &candidate)
 	{
-		if (!writeLayout(settingsPath(), candidate)) { warn(QStringLiteral("설정을 저장하지 못했습니다.")); return; }
+		if (!writeLayout(settingsPath(index), candidate)) { warn(QStringLiteral("Die Einstellungen konnten nicht gespeichert werden.")); return; }
 		config = candidate;
 		canvas->apply(config);
 	}
@@ -215,6 +232,12 @@ private:
 		if (index < 0 || index >= screens.size()) return;
 		normalGeometry = saveGeometry();
 		showNormal();
+#ifdef Q_OS_MACOS
+		// macOS enters native full screen on the screen the window belongs to,
+		// so assign the chosen monitor explicitly before switching.
+		if (auto *handle = windowHandle())
+			handle->setScreen(screens[index]);
+#endif
 		setGeometry(screens[index]->geometry());
 		toolbar->hide();
 		showFullScreen();
@@ -225,6 +248,7 @@ private:
 		toolbar->show();
 		if (!normalGeometry.isEmpty()) restoreGeometry(normalGeometry);
 	}
+	int index = 1;
 	mv::LayoutConfig config;
 	Canvas *canvas = nullptr;
 	QToolBar *toolbar = nullptr;
@@ -232,39 +256,53 @@ private:
 	QByteArray normalGeometry;
 };
 
-QPointer<MultiviewWindow> window;
-QPointer<QAction> menuAction;
+QPointer<MultiviewWindow> windows[WindowCount];
+QPointer<QAction> menuActions[WindowCount];
 void frontendEvent(enum obs_frontend_event event, void *)
 {
 	if (event == OBS_FRONTEND_EVENT_EXIT) {
-		if (window) { window->shutdown(); delete window.data(); }
-		if (menuAction) menuAction->setEnabled(false);
+		for (auto &window : windows)
+			if (window) { window->shutdown(); delete window.data(); }
+		for (auto &action : menuActions)
+			if (action) action->setEnabled(false);
 	}
 }
 } // namespace
 
 bool obs_module_load(void)
 {
+#if defined(_WIN32)
 	blog(LOG_INFO, "[multiview-plus] %s loaded (OBS 32.2.2 / Windows x64)", mv::Identity);
+#else
+	blog(LOG_INFO, "[multiview-plus] %s loaded (macOS)", mv::Identity);
+#endif
 	return true;
 }
 
 void obs_module_post_load(void)
 {
-	menuAction = static_cast<QAction *>(obs_frontend_add_tools_menu_qaction("Sunjoo OBS Link Multiview"));
-	if (!menuAction) return;
-	QObject::connect(menuAction, &QAction::triggered, menuAction, [] {
-		if (!window) window = new MultiviewWindow;
-		window->show();
-		window->raise();
-		window->activateWindow();
-	});
+	static const char *const names[WindowCount] = {"OBS Link Multiview", "OBS Link Multiview 2"};
+	bool any = false;
+	for (int i = 0; i < WindowCount; ++i) {
+		menuActions[i] = static_cast<QAction *>(obs_frontend_add_tools_menu_qaction(names[i]));
+		if (!menuActions[i]) continue;
+		any = true;
+		QObject::connect(menuActions[i], &QAction::triggered, menuActions[i], [i] {
+			if (!windows[i]) windows[i] = new MultiviewWindow(i + 1);
+			windows[i]->show();
+			windows[i]->raise();
+			windows[i]->activateWindow();
+		});
+	}
+	if (!any) return;
 	obs_frontend_add_event_callback(frontendEvent, nullptr);
 }
 
 void obs_module_unload(void)
 {
 	obs_frontend_remove_event_callback(frontendEvent, nullptr);
-	if (window) delete window.data();
-	if (menuAction) delete menuAction.data();
+	for (auto &window : windows)
+		if (window) delete window.data();
+	for (auto &action : menuActions)
+		if (action) delete action.data();
 }
