@@ -29,6 +29,8 @@
 #include <QStatusBar>
 
 OBS_DECLARE_MODULE()
+MODULE_EXPORT const char *obs_module_version(void) { return MV_VERSION; }
+MODULE_EXPORT const char *obs_module_author(void) { return "SunjooAn"; }
 MODULE_EXPORT uint32_t sunjoo_obs_link_contract(void) { return 2; }
 MODULE_EXPORT const char *obs_module_description(void)
 {
@@ -127,7 +129,7 @@ public:
 		setWindowTitle(QString::fromUtf8(mv::WindowTitle));
 		auto *identity = new QLabel(QString::fromUtf8(mv::Identity), this);
 		identity->setObjectName("creatorVersionLabel");
-		identity->setTextFormat(Qt::PlainText);
+		identity->setTextFormat(Qt::PlainText); identity->setStyleSheet("font-size: 11px;");
 		statusBar()->setSizeGripEnabled(false);
 		statusBar()->addPermanentWidget(identity);
 		resize(1280, 780);
@@ -264,9 +266,9 @@ void obs_module_post_load(void)
 	auto *main = static_cast<QWidget *>(obs_frontend_get_main_window());
     auto *docks = main ? main->findChild<QMenu *>("menuDocks") : nullptr;
     if (docks)
-        menuAction = docks->addAction(QStringLiteral("Sunjoo OBS Link Multiview"));
+        menuAction = docks->addAction(QStringLiteral("OBS Link Multiview"));
     else
-        menuAction = static_cast<QAction *>(obs_frontend_add_tools_menu_qaction("Sunjoo OBS Link Multiview"));
+        menuAction = static_cast<QAction *>(obs_frontend_add_tools_menu_qaction("OBS Link Multiview"));
 	if (!menuAction) return;
 	QObject::connect(menuAction, &QAction::triggered, menuAction, [] {
 		if (!window) window = new MultiviewWindow;

@@ -27,7 +27,7 @@ def visit(hwnd,_):
     if owner.value==pid:
         title=C.create_unicode_buffer(1024);u.GetWindowTextW(hwnd,title,1024)
         titles.append(title.value)
-        if title.value.startswith('OBS ') and not title.value.startswith('OBS Multiview Plus'):windows.append(hwnd)
+        if title.value.startswith('OBS ') and 'HybridMV' in title.value and 'Portable' in title.value:windows.append(hwnd)
     return True
 u.EnumWindows.argtypes=[callback,W.LPARAM];u.EnumWindows(visit,0)
 assert len(windows)==1, str(titles)

@@ -34,6 +34,20 @@ inline bool sourceOnRoot(obs_source_t *root, obs_source_t *target,
             if (reference)
                 edges.push_back({std::move(reference), visible, itemId});
         };
+        // The controller returns retained endpoints from this exact bus.
+        // Older modules and ordinary OBS sources use the normal graph below.
+        if (!strcmp(obs_source_get_unversioned_id(source), "camera_mix_hybrid_output")) {
+            calldata_t data{};
+            const bool ok = proc_handler_call(obs_source_get_proc_handler(source), "obs_link_state_v1", &data);
+            SourceRef a(static_cast<obs_source_t *>(calldata_ptr(&data, "a")), &obs_source_release);
+            SourceRef b(static_cast<obs_source_t *>(calldata_ptr(&data, "b")), &obs_source_release);
+            calldata_free(&data);
+            if (ok && a) {
+                append(a.get(), true);
+                if (b) append(b.get(), true);
+                return edges;
+            }
+        }
         if (auto *scene = obs_group_or_scene_from_source(source)) {
             obs_scene_enum_items(scene, [](obs_scene_t *, obs_sceneitem_t *item, void *data) {
                 auto &snapshot = *static_cast<decltype(append) *>(data);
