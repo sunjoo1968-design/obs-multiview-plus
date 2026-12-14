@@ -4,6 +4,7 @@
 #include <obs.h>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCompleter>
 #include <QDialogButtonBox>
 #include <QHeaderView>
 #include <QLabel>
@@ -19,6 +20,21 @@
 
 namespace mv {
 namespace {
+QComboBox *searchBox(QWidget *parent)
+{
+    auto *box = new QComboBox(parent);
+    box->setEditable(true);
+    box->setInsertPolicy(QComboBox::NoInsert);
+    box->lineEdit()->setClearButtonEnabled(true);
+    box->lineEdit()->setPlaceholderText(QStringLiteral("이름 검색"));
+    box->setToolTip(QStringLiteral("이름 일부를 입력하고 목록에서 선택하세요"));
+    box->completer()->setCaseSensitivity(Qt::CaseInsensitive);
+    box->completer()->setFilterMode(Qt::MatchContains);
+    QObject::connect(box->lineEdit(), &QLineEdit::editingFinished, box, [box] {
+        box->setEditText(box->itemText(box->currentIndex()));
+    });
+    return box;
+}
 struct SourceChoice { QString name; QString uuid; bool scene; };
 bool collectSource(void *data, obs_source_t *source)
 {
@@ -139,8 +155,8 @@ void SettingsDialog::appendTile(const TileConfig &t)
     auto *kind = new QComboBox(table_);
     kind->addItems({QStringLiteral("프로그램"), QStringLiteral("프리뷰"), QStringLiteral("장면"), QStringLiteral("소스"), QStringLiteral("통계"), QStringLiteral("빈칸"), QStringLiteral("시계"), QStringLiteral("CPU / GPU (OBS)")});
     kind->setCurrentIndex(static_cast<int>(t.kind)); table_->setCellWidget(row, 0, kind);
-    table_->setCellWidget(row, 1, new QComboBox(table_));
-    auto *tally = new QComboBox(table_);
+    table_->setCellWidget(row, 1, searchBox(table_));
+    auto *tally = searchBox(table_);
     tally->addItem(QStringLiteral("자동 (표시 경로 기준)"), QString());
     if (!t.tallyUuid.isEmpty()) tally->addItem(t.tallyUuid, t.tallyUuid);
     tally->setCurrentIndex(t.tallyUuid.isEmpty() ? 0 : 1);

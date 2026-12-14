@@ -5,6 +5,8 @@
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
+#include <QCompleter>
+#include <QMenu>
 #include <QDialog>
 #include <QDir>
 #include <QFile>
@@ -318,6 +320,7 @@ void editSettings()
     auto *window = findWindow(QString::fromUtf8(mv::WindowTitle));
     record("multiview_visible", window != nullptr);
     capture(window, "initial");
+    if (qEnvironmentVariableIsSet("MV_RESTART_CHECK")) { finish(); return; }
     if (!window) { finish(); return; }
     QAction *settings = nullptr;
     for (auto *action : window->findChildren<QAction *>())
@@ -397,12 +400,15 @@ void editSettings()
 }
 void startLegacyChecks()
 {
-    createScenes();
-    exerciseTallyGraphs();
+    if (!qEnvironmentVariableIsSet("MV_RESTART_CHECK")) {
+        createScenes();
+        exerciseTallyGraphs();
+    }
     auto *mainWindow = static_cast<QWidget *>(obs_frontend_get_main_window());
     if (mainWindow) for (auto *action : mainWindow->findChildren<QAction *>())
         if (action->text() == "Sunjoo OBS Link Multiview") { launchAction = action; break; }
-    record("tools_action", launchAction != nullptr);
+    auto *docks = mainWindow->findChild<QMenu *>("menuDocks");
+    record("docks_action", docks && docks->actions().contains(launchAction));
     if (!launchAction) { finish(); return; }
     launchAction->trigger();
     QTimer::singleShot(2000, qApp, editSettings);

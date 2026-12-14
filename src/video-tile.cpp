@@ -346,7 +346,7 @@ void VideoTile::refresh()
     if (!sourceChanged && next) obs_source_release(next);
     const bool video = isVideo(config_.kind) && (program || next);
     surface_->setVisible(video);
-    if (video && !display_)
+    if (video && (!display_ || !obs_display_enabled(display_)))
         createDisplay();
     message_->setVisible(!video);
     if (!video) {
@@ -401,19 +401,19 @@ void VideoTile::updateNameOverlay()
     const int available = surface_->width() - 16;
     if (enabled && available > 16 && surface_->height() > 24 && !name_->text().isEmpty()) {
         QFont font = this->font();
-        font.setPixelSize(std::clamp(surface_->height() / 15, 12, 22));
+        font.setPixelSize(std::clamp(surface_->height() / 21, 10, 16));
         font.setBold(true);
         const QFontMetrics metrics(font);
-        const QString text = metrics.elidedText(name_->text(), Qt::ElideRight, available - 16);
-        const int width = std::min(available, metrics.horizontalAdvance(text) + 16);
-        const int height = metrics.height() + 8;
+        const QString text = metrics.elidedText(name_->text(), Qt::ElideRight, available - 12);
+        const int width = std::min(available, metrics.horizontalAdvance(text) + 12);
+        const int height = metrics.height() + 4;
         image = QImage(std::max(1, qRound(width * dpr)), std::max(1, qRound(height * dpr)), QImage::Format_RGBA8888);
         image.setDevicePixelRatio(dpr);
         image.fill(QColor(background));
         QPainter painter(&image);
         painter.setFont(font);
         painter.setPen(QColor(color));
-        painter.drawText(QRect(8, 4, width - 16, metrics.height()), Qt::AlignCenter, text);
+        painter.drawText(QRect(6, 2, width - 12, metrics.height()), Qt::AlignCenter, text);
     }
     std::lock_guard<std::mutex> lock(mutex_);
     nameImage_ = std::move(image);

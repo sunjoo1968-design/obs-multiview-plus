@@ -24,6 +24,7 @@
 #include <QSaveFile>
 #include <QScreen>
 #include <QToolBar>
+#include <QTimer>
 #include <QLabel>
 #include <QStatusBar>
 
@@ -173,8 +174,8 @@ public:
 			menu.addAction(QStringLiteral("닫기"), this, [this] { close(); });
 			menu.exec(mapToGlobal(pos));
 		});
-		canvas->apply(config);
 	}
+	bool initialized = false;
 	void shutdown() { canvas->suspend(); close(); }
 protected:
 	void keyPressEvent(QKeyEvent *event) override
@@ -183,7 +184,16 @@ protected:
 		else QMainWindow::keyPressEvent(event);
 	}
 	void closeEvent(QCloseEvent *event) override { canvas->suspend(); QMainWindow::closeEvent(event); }
-	void showEvent(QShowEvent *event) override { QMainWindow::showEvent(event); canvas->resume(); }
+	void showEvent(QShowEvent *event) override {
+        QMainWindow::showEvent(event);
+        if (initialized) canvas->resume();
+        else QTimer::singleShot(0, this, [this] {
+            // Create native surfaces after the parent window has been shown.
+            if (!isVisible() || initialized) return;
+            initialized = true;
+            canvas->apply(config);
+        });
+    }
 private:
 	void warn(const QString &message) { QMessageBox::warning(this, QStringLiteral("멀티뷰 설정"), message); }
 	void apply(const mv::LayoutConfig &candidate)
@@ -245,13 +255,18 @@ void frontendEvent(enum obs_frontend_event event, void *)
 
 bool obs_module_load(void)
 {
-	blog(LOG_INFO, "[multiview-plus] %s loaded (OBS 33.0.0 / Windows x64)", mv::Identity);
+	blog(LOG_INFO, "[multiview-plus] %s loaded (OBS %s / Windows x64)", mv::Identity, obs_get_version_string());
 	return true;
 }
 
 void obs_module_post_load(void)
 {
-	menuAction = static_cast<QAction *>(obs_frontend_add_tools_menu_qaction("Sunjoo OBS Link Multiview"));
+	auto *main = static_cast<QWidget *>(obs_frontend_get_main_window());
+    auto *docks = main ? main->findChild<QMenu *>("menuDocks") : nullptr;
+    if (docks)
+        menuAction = docks->addAction(QStringLiteral("Sunjoo OBS Link Multiview"));
+    else
+        menuAction = static_cast<QAction *>(obs_frontend_add_tools_menu_qaction("Sunjoo OBS Link Multiview"));
 	if (!menuAction) return;
 	QObject::connect(menuAction, &QAction::triggered, menuAction, [] {
 		if (!window) window = new MultiviewWindow;

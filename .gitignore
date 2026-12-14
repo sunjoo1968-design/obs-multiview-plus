@@ -13,3 +13,7 @@ release/*
 .agents/
 .codex/
 .pdca-status.json
+
+# Local preservation archive (reference images, diagnostics, checkpoints)
+archive/
+build-obs33/

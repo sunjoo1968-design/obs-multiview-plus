@@ -1,8 +1,10 @@
-# Sunjoo OBS Link Multiview 0.6.1 — OBS 33.0.0
+# Sunjoo OBS Link Multiview 0.6.2 — OBS 33.0.0
 
-제작자 SunjooAn · 2026-10-26 · Windows x64 · OBS 33.0.0 정식용
+제작자 SunjooAn · 2026-12-14 · Windows x64 · OBS 33.0.0 정식용
 
 기존 OBS32 릴리스·태그와 RC1 시험 릴리스는 보존합니다. 이번 버전은 공식 OBS33.0.0 SDK와 정식 DLL import libraries로 별도 재빌드했습니다. RC 플래그·표시·manifest·새 plugins 배치가 정식33에 맞춰졌습니다. 기존 내부 source/vendor/dock/settings ID는 유지합니다.
+
+독 → Sunjoo OBS Link Multiview에서 창을 엽니다. 장면/소스와 탈리 기준 칸에서 이름 일부를 입력해 목록에서 선택합니다. 이름표는 10~16px로 표시됩니다.
 
 ## 설치
 방송이 없는 시간에 사용자가 OBS/허브를 종료한 후 교체합니다. 설치형 OBS에서는 ZIP의 plugins 안 모듈 폴더를 C:/ProgramData/obs-studio/plugins/ 아래에 복사합니다. portable OBS에서는 plugins 폴더를 OBS 루트에 합칩니다. 새 구조는 plugins/<module>/<module>.dll 및 data/manifest.json입니다. core 폴더에 넣지 않습니다. 같은 DLL을 예전 위치와 새 위치에 중복 설치하지 마세요. 기존 DLL·설정은 백업하고 보관합니다.
