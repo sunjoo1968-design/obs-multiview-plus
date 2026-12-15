@@ -82,7 +82,7 @@ QWidget *findWindow(const QString &title)
 {
     for (auto *widget : QApplication::topLevelWidgets())
         if ((widget->windowTitle() == title || (qEnvironmentVariableIsSet("MV_TEST_LEGACY_VERSION") &&
-             title.startsWith("OBS Link Multiview") && widget->windowTitle() == "OBS Link Multiview")) && widget->isVisible()) return widget;
+             title == QString::fromUtf8(mv::WindowTitle) && widget->windowTitle() == "OBS Link Multiview")) && widget->isVisible()) return widget;
     return nullptr;
 }
 void capture(QWidget *widget, const QString &name)
@@ -406,7 +406,7 @@ void startLegacyChecks()
     }
     auto *mainWindow = static_cast<QWidget *>(obs_frontend_get_main_window());
     if (mainWindow) for (auto *action : mainWindow->findChildren<QAction *>())
-        if (action->text() == "OBS Link Multiview") { launchAction = action; break; }
+        if (action->text() == "SJ-Multiview" || action->text() == "OBS Link Multiview") { launchAction = action; break; }
     auto *docks = mainWindow->findChild<QMenu *>("menuDocks");
     record("docks_action", docks && docks->actions().contains(launchAction));
     if (!launchAction) { finish(); return; }

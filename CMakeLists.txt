@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(obs-multiview-plus VERSION 0.7.1 LANGUAGES CXX)
+project(obs-multiview-plus VERSION 0.7.2 LANGUAGES CXX)
 
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "Windows x64 is required")
@@ -11,6 +11,10 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOGEN_PARALLEL 1)
 set(OBS_SOURCE_DIR "${CMAKE_SOURCE_DIR}/.deps/obs-studio-33.0.0-sources" CACHE PATH "OBS 33.0.0 source headers")
 set(OBS_IMPORT_DIR "${CMAKE_SOURCE_DIR}/.deps/obs-imports" CACHE PATH "OBS import libraries")
+file(STRINGS "${OBS_SOURCE_DIR}/libobs/obs-config.h" SJ_OBS_VERSION REGEX "^#define LIBOBS_API_MAJOR_VER +33$")
+if(NOT SJ_OBS_VERSION)
+  message(FATAL_ERROR "SJ series requires OBS 33 headers")
+endif()
 list(PREPEND CMAKE_PREFIX_PATH "${CMAKE_SOURCE_DIR}/.deps/qt6")
 find_package(Qt6 6.11 REQUIRED COMPONENTS Widgets)
 

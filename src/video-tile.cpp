@@ -37,18 +37,37 @@ struct SourceRef {
     SourceRef &operator=(const SourceRef &) = delete;
 };
 
-bool onProgram(obs_source_t *target, obs_source_t *explicitSource)
-{
-    SourceRef output(obs_get_output_source(0));
-    if (output.value) return sourceOnRoot(output.value, target, explicitSource);
-    SourceRef current(obs_frontend_get_current_scene());
-    SourceRef transition(obs_frontend_get_current_transition());
-    if (transition.value && obs_transition_is_active(transition.value)) {
-        return sourceOnRoot(transition.value, target, explicitSource);
-    }
-    return sourceOnRoot(current.value, target, explicitSource);
-}
 } // namespace
+
+// One GUI refresh owns the references. Never retain the buses across collection changes.
+struct VideoTile::BusState {
+    SourceRef program{nullptr}, preview{nullptr};
+    bool initialized = false, studio = false;
+
+    void read()
+    {
+        if (initialized) return;
+        initialized = true;
+        studio = obs_frontend_preview_program_mode_active();
+        if (studio) preview.value = obs_frontend_get_current_preview_scene();
+        program.value = obs_get_output_source(0);
+        if (!program.value) {
+            auto *transition = obs_frontend_get_current_transition();
+            if (transition && obs_transition_is_active(transition)) program.value = transition;
+            else {
+                obs_source_release(transition);
+                program.value = obs_frontend_get_current_scene();
+            }
+        }
+    }
+};
+
+void VideoTile::refreshVideos(const QVector<VideoTile *> &tiles)
+{
+    BusState buses;
+    for (auto *tile : tiles)
+        if (isVideo(tile->config_.kind)) tile->refresh(&buses);
+}
 
 VideoTile::VideoTile(const TileConfig &config, bool showNames, QWidget *parent)
     : QWidget(parent), config_(config), showNames_(showNames)
@@ -93,7 +112,7 @@ VideoTile::VideoTile(const TileConfig &config, bool showNames, QWidget *parent)
     name_->hide(); // Metadata only; the name is composited into the video.
     name_->installEventFilter(this);
     timer_ = new QTimer(this);
-    timer_->setInterval(isVideo(config_.kind) ? 200 : 1000);
+    timer_->setInterval(1000);
     connect(timer_, &QTimer::timeout, this, [this] { refresh(); });
     obs_frontend_add_event_callback(frontendEvent, this);
     surface_->hide();
@@ -154,7 +173,7 @@ void VideoTile::resume()
     if (isVisible()) {
         refresh();
         createDisplay();
-        timer_->start();
+        if (!isVideo(config_.kind)) timer_->start();
     }
 }
 
@@ -163,7 +182,7 @@ void VideoTile::showEvent(QShowEvent *event)
     QWidget::showEvent(event);
     if (!suspended_) {
         refresh();
-        timer_->start();
+        if (!isVideo(config_.kind)) timer_->start();
         QTimer::singleShot(0, this, [this] { createDisplay(); });
     }
 }
@@ -278,7 +297,7 @@ void VideoTile::frontendEvent(obs_frontend_event event, void *data)
     }
 }
 
-void VideoTile::refresh()
+void VideoTile::refresh(BusState *shared)
 {
     if (suspended_ || !isVisible())
         return;
@@ -316,14 +335,18 @@ void VideoTile::refresh()
     bool red = config_.kind == TileKind::Program;
     bool green = config_.kind == TileKind::Preview && obs_frontend_preview_program_mode_active();
     if (next && (config_.kind == TileKind::Scene || config_.kind == TileKind::Source)) {
-        SourceRef explicitSource(config_.tallyUuid.isEmpty() ? nullptr :
+        const bool ownTally = config_.tallyUuid == config_.uuid;
+        SourceRef explicitSource(config_.tallyUuid.isEmpty() || ownTally ? nullptr :
             obs_get_source_by_uuid(config_.tallyUuid.toUtf8().constData()));
-        const bool validTally = config_.tallyUuid.isEmpty() ||
+        auto *basis = ownTally ? next : explicitSource.value;
+        const bool validTally = ownTally || config_.tallyUuid.isEmpty() ||
             (explicitSource.value && !obs_source_removed(explicitSource.value));
-        red = validTally && onProgram(next, explicitSource.value);
-        if (validTally && obs_frontend_preview_program_mode_active()) {
-            SourceRef preview(obs_frontend_get_current_preview_scene());
-            green = sourceOnRoot(preview.value, next, explicitSource.value);
+        if (validTally) {
+            BusState local;
+            auto &buses = shared ? *shared : local;
+            buses.read();
+            red = buses.program.value && sourceOnRoot(buses.program.value, next, basis);
+            green = buses.studio && buses.preview.value && sourceOnRoot(buses.preview.value, next, basis);
         }
     }
     // Release outside the render mutex: source destruction may enter graphics.
@@ -369,7 +392,9 @@ void VideoTile::refresh()
         else
             message_->setText(empty ? QString() : QStringLiteral("장면 또는 소스를 선택해 주세요\n삭제된 대상은 설정에서 다시 지정하세요"));
     }
-    name_->setText(config_.label.isEmpty() ? title : config_.label);
+    const auto &caption = config_.label.isEmpty() ? title : config_.label;
+    if (name_->text() != caption)
+        name_->setText(caption);
     name_->setToolTip(title);
     const int style = (red ? 1 : 0) | (green ? 2 : 0);
     if (style != tallyStyle_) {

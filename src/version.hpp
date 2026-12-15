@@ -6,5 +6,5 @@
 
 namespace mv {
 inline constexpr const char *Identity = "SunjooAn · " MV_VERSION;
-inline constexpr const char *WindowTitle = "OBS Link Multiview";
+inline constexpr const char *WindowTitle = "SJ-Multiview";
 }

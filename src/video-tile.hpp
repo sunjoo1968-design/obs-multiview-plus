@@ -2,6 +2,7 @@
 
 #include "layout-model.hpp"
 #include <QWidget>
+#include <QVector>
 #include <QImage>
 #include <obs.h>
 #include <obs-frontend-api.h>
@@ -20,6 +21,7 @@ public:
     void setClickOptions(bool single, bool doubleTransition);
     void suspend();
     void resume();
+    static void refreshVideos(const QVector<VideoTile *> &tiles);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -29,7 +31,8 @@ protected:
 private:
     static void draw(void *data, uint32_t cx, uint32_t cy);
     static void frontendEvent(obs_frontend_event event, void *data);
-    void refresh();
+    struct BusState;
+    void refresh(BusState *shared = nullptr);
     void createDisplay();
     void releaseSource();
     void switchScene(bool doubleClick);

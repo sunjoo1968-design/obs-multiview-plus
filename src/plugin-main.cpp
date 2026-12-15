@@ -82,6 +82,10 @@ public:
 	{
 		setStyleSheet(QStringLiteral("background: #080a0c;"));
 		setMinimumSize(240, 240);
+        refreshTimer.setInterval(200);
+        connect(&refreshTimer, &QTimer::timeout, this, [this] {
+            mv::VideoTile::refreshVideos(tiles);
+        });
 	}
 	void apply(const mv::LayoutConfig &config)
 	{
@@ -100,7 +104,9 @@ public:
 	void suspend() { for (auto *tile : tiles) tile->suspend(); }
 	void resume() { for (auto *tile : tiles) tile->resume(); }
 protected:
-	void resizeEvent(QResizeEvent *event) override { QWidget::resizeEvent(event); arrange(); }
+	void showEvent(QShowEvent *event) override { QWidget::showEvent(event); refreshTimer.start(); }
+    void hideEvent(QHideEvent *event) override { refreshTimer.stop(); QWidget::hideEvent(event); }
+    void resizeEvent(QResizeEvent *event) override { QWidget::resizeEvent(event); arrange(); }
 private:
 	void arrange()
 	{
@@ -119,7 +125,8 @@ private:
 		}
 	}
 	mv::LayoutConfig layout = mv::defaultLayout();
-	QVector<mv::VideoTile *> tiles;
+	QTimer refreshTimer;
+    QVector<mv::VideoTile *> tiles;
 };
 
 class MultiviewWindow final : public QMainWindow {
@@ -266,9 +273,9 @@ void obs_module_post_load(void)
 	auto *main = static_cast<QWidget *>(obs_frontend_get_main_window());
     auto *docks = main ? main->findChild<QMenu *>("menuDocks") : nullptr;
     if (docks)
-        menuAction = docks->addAction(QStringLiteral("OBS Link Multiview"));
+        menuAction = docks->addAction(QStringLiteral("SJ-Multiview"));
     else
-        menuAction = static_cast<QAction *>(obs_frontend_add_tools_menu_qaction("OBS Link Multiview"));
+        menuAction = static_cast<QAction *>(obs_frontend_add_tools_menu_qaction("SJ-Multiview"));
 	if (!menuAction) return;
 	QObject::connect(menuAction, &QAction::triggered, menuAction, [] {
 		if (!window) window = new MultiviewWindow;
