@@ -192,7 +192,15 @@ protected:
 		if (event->key() == Qt::Key_Escape && isFullScreen()) { leaveFullscreen(); event->accept(); }
 		else QMainWindow::keyPressEvent(event);
 	}
-	void closeEvent(QCloseEvent *event) override { canvas->suspend(); QMainWindow::closeEvent(event); }
+	void closeEvent(QCloseEvent *event) override
+    {
+        QMainWindow::closeEvent(event);
+        if (!event->isAccepted()) return;
+        canvas->suspend();
+        // Qt may recreate native child windows on reopen. Never reuse a swap
+        // chain attached to a previous HWND. showEvent rebuilds from config.
+        initialized = false;
+    }
 	void showEvent(QShowEvent *event) override {
         QMainWindow::showEvent(event);
         if (initialized) canvas->resume();

@@ -3,13 +3,13 @@ from pathlib import Path
 import json,shutil,zipfile,hashlib,re
 root=Path(__file__).resolve().parents[1]
 if (root/'scripts/camera-mix-hybrid.lua').exists():
- component='controller';module='camera-mix-hybrid';version=re.search("local VERSION, AUTHOR = '([^']+)'",(root/'scripts/camera-mix-hybrid.lua').read_text(encoding='utf-8'))[1];dll=root/'.local/obs33/controller-build/Release'/f'{module}.dll';display='Controller'
+ component='controller';legacy='camera-mix-hybrid';module='sj-controller';version=re.search("local VERSION, AUTHOR = '([^']+)'",(root/'scripts/camera-mix-hybrid.lua').read_text(encoding='utf-8'))[1];dll=root/'.local/obs33/controller-build/Release'/f'{module}.dll';display='Controller'
 elif (root/'source/hub/package.json').exists():
- component='tally';module='obs-tally-bridge';version=json.loads((root/'source/hub/package.json').read_text())['version'];dll=root/'.build-tools/obs33-bridge/Release'/f'{module}.dll';display='Tally'
+ component='tally';legacy='obs-tally-bridge';module='sj-tally';version=json.loads((root/'source/hub/package.json').read_text())['version'];dll=root/'.build-tools/obs33-bridge/Release'/f'{module}.dll';display='Tally'
 elif (root/'buildspec.json').exists():
- component='scene-tree';module='scene-anchor';version=json.loads((root/'buildspec.json').read_text())['version'];dll=root/'build-obs33/Release'/f'{module}.dll';display='Scene Tree View'
+ component='scene-tree';legacy='scene-anchor';module='sj-scene-tree';version=json.loads((root/'buildspec.json').read_text())['version'];dll=root/'build-obs33/Release'/f'{module}.dll';display='Scene Tree View'
 else:
- component='multiview';module='obs-multiview-plus';version=re.search(r'project\(obs-multiview-plus VERSION ([0-9.]+)',(root/'CMakeLists.txt').read_text())[1];dll=root/'build-obs33/Release'/f'{module}.dll';display='Multiview'
+ component='multiview';legacy='obs-multiview-plus';module='sj-multiview';version=re.search(r'project\(obs-multiview-plus VERSION ([0-9.]+)',(root/'CMakeLists.txt').read_text())[1];dll=root/'build-obs33/Release'/f'{module}.dll';display='Multiview'
 stage=root/'release'/f'obs33-{component}-{version}'
 stage.mkdir(parents=True,exist_ok=True)
 def copy(source,target):
@@ -17,7 +17,7 @@ def copy(source,target):
 copy(dll.relative_to(root),f'plugins/{module}/{module}.dll')
 if component=='scene-tree': shutil.copytree(root/'data',stage/f'plugins/{module}/data',dirs_exist_ok=True)
 data=stage/f'plugins/{module}/data';data.mkdir(parents=True,exist_ok=True)
-(data/'manifest.json').write_text(json.dumps(dict(name=module,id='com.sunjoo.obs-link.'+module,display_name='Sunjoo OBS Link '+display,version=version,os_arch='windows-x64',description='SunjooAn / OBS 33.0.0',urls={})),encoding='utf-8')
+(data/'manifest.json').write_text(json.dumps(dict(name=module,id='com.sunjoo.obs-link.'+legacy,display_name='Sunjoo OBS Link '+display,version=version,os_arch='windows-x64',description='SunjooAn / OBS 33.0.0',urls={})),encoding='utf-8')
 copy('docs/OBS33.md','README.md');copy('docs/OBS33-VALIDATION.md','VALIDATION.md')
 # Build from the complete source ZIP using scripts/build-obs33.ps1.
 if component=='controller':

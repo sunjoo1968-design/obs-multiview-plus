@@ -9,6 +9,7 @@
 namespace mv {
 struct ResourceSnapshot {
     double cpuPercent = std::numeric_limits<double>::quiet_NaN();
+    double dedicatedMiB = std::numeric_limits<double>::quiet_NaN();
     double gpuPercent = std::numeric_limits<double>::quiet_NaN();
 };
 

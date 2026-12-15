@@ -64,16 +64,81 @@ struct VideoTile::BusState {
     }
 };
 
+// OBS serializes display drawing on its graphics thread. Never retain an
+// OBS source via the frame cache or reuse its pixels across video frames.
+struct VideoTile::SharedFrame {
+    gs_texrender_t *render = nullptr;
+    uint64_t stamp = 0;
+    obs_source_t *identity = nullptr;
+    uint32_t width = 0, height = 0;
+    ~SharedFrame() {
+        if (render) {
+            obs_enter_graphics();
+            gs_texrender_destroy(render);
+            obs_leave_graphics();
+        }
+    }
+    bool draw(obs_source_t *src, int w, int h, uint32_t sw, uint32_t sh) {
+        if (w > 1280 || h > 720 || gs_get_color_space() != GS_CS_SRGB) return false;
+        const auto now = obs_get_video_frame_time();
+        if (!now) return false;
+        if (!render) render = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
+        if (!render) return false;
+        if (stamp != now) {
+            gs_texrender_reset(render);
+            if (!gs_texrender_begin(render, w, h)) return false;
+            vec4 clear{};
+            gs_clear(GS_CLEAR_COLOR, &clear, 0, 0);
+            gs_ortho(0, float(sw), 0, float(sh), -100, 100);
+            obs_source_video_render(src);
+            gs_texrender_end(render);
+            stamp = now;
+            identity = src;
+            width = sw;
+            height = sh;
+        }
+        auto *texture = gs_texrender_get_texture(render);
+        if (identity != src || width != sw || height != sh || !texture ||
+            gs_texture_get_width(texture) != uint32_t(w) || gs_texture_get_height(texture) != uint32_t(h)) return false;
+        auto *effect = obs_get_base_effect(OBS_EFFECT_DEFAULT);
+        gs_effect_set_texture(gs_effect_get_param_by_name(effect, "image"), texture);
+        while (gs_effect_loop(effect, "Draw")) gs_draw_sprite(texture, 0, sw, sh);
+        return true;
+    }
+};
+
 void VideoTile::refreshVideos(const QVector<VideoTile *> &tiles)
 {
     BusState buses;
-    for (auto *tile : tiles)
-        if (isVideo(tile->config_.kind)) tile->refresh(&buses);
+    QMap<QString, QVector<VideoTile *>> groups;
+    for (auto *tile : tiles) {
+        if (!isVideo(tile->config_.kind)) continue;
+        tile->refresh(&buses);
+        if (tile->config_.kind == TileKind::Source || tile->config_.kind == TileKind::Scene) {
+            const QSize size = tile->surface_->size() * tile->devicePixelRatioF();
+            const auto key = tile->config_.uuid + QString("/%1x%2").arg(size.width()).arg(size.height());
+            groups[key].append(tile);
+        }
+    }
+    int budget = 8;
+    for (const auto &group : groups) {
+        std::shared_ptr<SharedFrame> cache;
+        if (group.size() > 1 && budget > 0 && group.first()->isVisible() && !group.first()->window()->isMinimized()) {
+            --budget;
+            cache = group.first()->sharedFrame_;
+            if (!cache) cache = std::make_shared<SharedFrame>();
+        }
+        for (auto *tile : group) {
+            auto old = cache;
+            { std::lock_guard<std::mutex> lock(tile->mutex_); old.swap(tile->sharedFrame_); }
+        }
+    }
 }
 
 VideoTile::VideoTile(const TileConfig &config, bool showNames, QWidget *parent)
     : QWidget(parent), config_(config), showNames_(showNames)
 {
+    profileGpu_ = qEnvironmentVariableIsSet("SJ_MV_GPU_TIMING");
     smokeLog_ = qEnvironmentVariableIsSet("MV_SMOKE_OUTPUT");
     setObjectName("multiviewTile");
     setAttribute(Qt::WA_StyledBackground, true);
@@ -132,6 +197,8 @@ VideoTile::~VideoTile()
     }
     releaseSource();
     obs_enter_graphics();
+    if (gpuTimer_) gs_timer_destroy(gpuTimer_);
+    if (gpuRange_) gs_timer_range_destroy(gpuRange_);
     gs_texture_destroy(nameTexture_);
     nameTexture_ = nullptr;
     obs_leave_graphics();
@@ -402,7 +469,7 @@ void VideoTile::refresh(BusState *shared)
             const auto sample = resourceMonitor_ ? resourceMonitor_->snapshot() : ResourceSnapshot{};
             const auto percent = [](double value) { return std::isfinite(value) ? QString::number(value, 'f', 1) + "%" : QStringLiteral("측정 불가"); };
             message_->setText((config_.label.isEmpty() ? QStringLiteral("OBS 사용량") : config_.label) +
-                QStringLiteral("\nCPU %1\nGPU %2\nGPU: 최대 엔진").arg(percent(sample.cpuPercent), percent(sample.gpuPercent)));
+                QStringLiteral("\nCPU %1\nGPU %2\nGPU: 최대 엔진").arg(percent(sample.cpuPercent), percent(sample.gpuPercent)) + (std::isfinite(sample.dedicatedMiB) ? QStringLiteral("\n전용 GPU 메모리 %1 MiB").arg(sample.dedicatedMiB,0,'f',0) : QString()));
             setProperty("resourceText", message_->text());
         }
         else
@@ -525,6 +592,8 @@ void VideoTile::draw(void *data, uint32_t cx, uint32_t cy)
         tile->loggedDrawWidth_ = cx;
         tile->loggedDrawHeight_ = cy;
         ++tile->loggedDrawCount_;
+        if (tile->loggedDrawCount_ == 2)
+            QMetaObject::invokeMethod(tile, [tile] { tile->setProperty("sjFrameDrawn", true); }, Qt::QueuedConnection);
         blog(LOG_INFO, "[mv-draw] tile=%p size=%ux%u main=%d source=%s sourceSize=%ux%u",
              static_cast<void *>(tile), cx, cy, int(tile->renderProgram_),
              tile->source_ ? obs_source_get_name(tile->source_) : "(null)",
@@ -548,6 +617,21 @@ void VideoTile::draw(void *data, uint32_t cx, uint32_t cy)
         tile->drawNameOverlay(cx, cy);
         return;
     }
+    // Opt in only. Read the GPU timestamps several draws after submission.
+    const auto phase = tile->profileGpu_ ? tile->samples_++ % 120 : 1;
+    if (!phase && !tile->gpuTimer_ && !tile->gpuRange_) {
+        tile->gpuTimer_ = gs_timer_create();
+        tile->gpuRange_ = gs_timer_range_create();
+    }
+    const bool profile = tile->gpuTimer_ && tile->gpuRange_;
+    if (profile && phase == 12) {
+        bool disjoint = true;
+        uint64_t hz = 0, ticks = 0;
+        if (gs_timer_range_get_data(tile->gpuRange_, &disjoint, &hz) && !disjoint && hz &&
+            gs_timer_get_data(tile->gpuTimer_, &ticks))
+            blog(LOG_INFO, "[SJ-Multiview] tile=%p %ux%u GPU=%.3f ms", data, cx, cy, 1000.0 * ticks / hz);
+    }
+    if (profile && !phase) { gs_timer_range_begin(tile->gpuRange_); gs_timer_begin(tile->gpuTimer_); }
     const float scale = std::min(float(cx) / float(width), float(cy) / float(height));
     const int w = std::max(1, int(float(width) * scale));
     const int h = std::max(1, int(float(height) * scale));
@@ -559,8 +643,9 @@ void VideoTile::draw(void *data, uint32_t cx, uint32_t cy)
     gs_ortho(0.0f, float(width), 0.0f, float(height), -100.0f, 100.0f);
     if (tile->renderProgram_)
         obs_render_main_texture();
-    else
+    else if (!tile->sharedFrame_ || !tile->sharedFrame_->draw(tile->source_, w, h, width, height))
         obs_source_video_render(tile->source_);
+    if (profile && !phase) { gs_timer_end(tile->gpuTimer_); gs_timer_range_end(tile->gpuRange_); }
     gs_matrix_pop();
     gs_projection_pop();
     gs_viewport_pop();

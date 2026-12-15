@@ -7,7 +7,8 @@ if (Test-Path -LiteralPath "$linkRoot/scripts/camera-mix-hybrid.lua") {
     if ($linkText -notmatch "local VERSION, AUTHOR = '([^']+)'") { throw 'Controller version missing' }
     $linkVersion = $Matches[1]
     $linkStage = "$linkRoot/release/camera-mix-hybrid-$linkVersion"
-    Copy-Item -LiteralPath "$linkRoot/.local/hybrid/build/Release/camera-mix-hybrid.dll" -Destination "$linkStage/obs-plugins/64bit" -Force
+    New-Item -Type Directory -Force "$linkStage/plugins/sj-controller" | Out-Null
+    Copy-Item -LiteralPath "$linkRoot/.local/hybrid/build/Release/sj-controller.dll" -Destination "$linkStage/plugins/sj-controller" -Force
     Copy-Item -LiteralPath "$linkRoot/native/camera-mix-hybrid/output.cpp" -Destination "$linkStage/native/camera-mix-hybrid" -Force
     New-Item -ItemType Directory -Force "$linkStage/docs/04-report" | Out-Null
     Copy-Item -LiteralPath "$PSScriptRoot/package-obs-link.ps1" -Destination "$linkStage/scripts" -Force
@@ -18,7 +19,8 @@ if (Test-Path -LiteralPath "$linkRoot/scripts/camera-mix-hybrid.lua") {
     $linkComponent = 'tally'
     $linkVersion = (Get-Content -LiteralPath "$linkRoot/source/hub/package.json" -Raw | ConvertFrom-Json).version
     $linkStage = "$linkRoot/release/v$linkVersion"
-    Copy-Item -LiteralPath "$linkRoot/.build-tools/bridge-build/Release/obs-tally-bridge.dll" -Destination "$linkStage/obs-plugin/obs-plugins/64bit" -Force
+    New-Item -Type Directory -Force "$linkStage/obs-plugin/plugins/sj-tally" | Out-Null
+    Copy-Item -LiteralPath "$linkRoot/.build-tools/bridge-build/Release/sj-tally.dll" -Destination "$linkStage/obs-plugin/plugins/sj-tally" -Force
     New-Item -ItemType Directory -Force "$linkStage/source/hub" | Out-Null
     Copy-Item -LiteralPath "$linkRoot/source/obs-tally-bridge" -Destination "$linkStage/source" -Recurse -Force
     Copy-Item -LiteralPath "$linkRoot/source/hub/package.json" -Destination "$linkStage/source/hub" -Force

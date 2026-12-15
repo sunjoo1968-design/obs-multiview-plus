@@ -29,10 +29,10 @@ struct GpuQuery {
     PDH_HCOUNTER counter = nullptr;
     ~GpuQuery() { if (query) PdhCloseQuery(query); }
 
-    void initialize()
+    void initialize(bool memory = false)
     {
         if (PdhOpenQueryW(nullptr, 0, &query) != ERROR_SUCCESS) return;
-        if (PdhAddEnglishCounterW(query, L"\\GPU Engine(*)\\Utilization Percentage",
+        if (PdhAddEnglishCounterW(query, memory ? L"\\GPU Process Memory(*)\\Dedicated Usage" : L"\\GPU Engine(*)\\Utilization Percentage",
                                  0, &counter) != ERROR_SUCCESS) {
             PdhCloseQuery(query);
             query = nullptr;
@@ -42,7 +42,7 @@ struct GpuQuery {
         PdhCollectQueryData(query); // Rate counters need two samples.
     }
 
-    double sample(const std::wstring &prefix)
+    double sample(const std::wstring &prefix, bool memory = false)
     {
         const double unavailable = std::numeric_limits<double>::quiet_NaN();
         if (!counter || PdhCollectQueryData(query) != ERROR_SUCCESS) return unavailable;
@@ -64,8 +64,9 @@ struct GpuQuery {
             if ((value.CStatus != PDH_CSTATUS_VALID_DATA && value.CStatus != PDH_CSTATUS_NEW_DATA)
                 || !std::isfinite(value.doubleValue)) continue;
             // GPU engines run concurrently: summing them misrepresents utilization.
-            busiest = std::isnan(busiest) ? value.doubleValue : std::max(busiest, value.doubleValue);
+            busiest = std::isnan(busiest) ? value.doubleValue : memory ? busiest + value.doubleValue : std::max(busiest, value.doubleValue);
         }
+        if (memory) return busiest / 1048576.0;
         return std::isnan(busiest) ? unavailable : std::clamp(busiest, 0.0, 100.0);
     }
 };
@@ -106,7 +107,8 @@ ResourceSnapshot ResourceMonitor::snapshot() const
 void ResourceMonitor::run() noexcept
 {
     try {
-        GpuQuery gpu;
+        GpuQuery gpu, memory;
+        memory.initialize(true);
         gpu.initialize();
         const std::wstring prefix = L"pid_" + std::to_wstring(GetCurrentProcessId()) + L"_";
         const DWORD processors = std::max<DWORD>(1, GetActiveProcessorCount(ALL_PROCESSOR_GROUPS));
@@ -131,6 +133,7 @@ void ResourceMonitor::run() noexcept
             previousCpu = cpu;
             previousTime = now;
             next.gpuPercent = gpu.sample(prefix);
+            next.dedicatedMiB = memory.sample(prefix, true);
             std::lock_guard<std::mutex> lock(mutex_);
             snapshot_ = next;
         }

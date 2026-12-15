@@ -60,6 +60,12 @@ private:
     bool doubleTransition_ = false;
     bool showNames_ = true;
     int tallyStyle_ = -1;
+    struct SharedFrame;
+    std::shared_ptr<SharedFrame> sharedFrame_;
+    gs_timer_t *gpuTimer_ = nullptr;
+    gs_timer_range_t *gpuRange_ = nullptr;
+    bool profileGpu_ = false;
+    unsigned samples_ = 0;
     bool smokeLog_ = false;
     uint32_t loggedDrawWidth_ = 0;
     uint32_t loggedDrawHeight_ = 0;

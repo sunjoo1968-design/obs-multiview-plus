@@ -26,7 +26,7 @@ void tick()
 {
     if (exiting) return;
     if (!opened) {
-        auto *module = obs_get_module("obs-multiview-plus");
+        auto *module = obs_get_module("sj-multiview");
         auto *main = static_cast<QWidget *>(obs_frontend_get_main_window());
         if (!module || !main) return;
         mv::LayoutConfig config;

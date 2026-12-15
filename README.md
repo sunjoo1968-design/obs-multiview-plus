@@ -1,6 +1,13 @@
+> SJ-Multiview 0.7.5 · SunjooAn · OBS 33 Windows x64
+> 설치 위치는 plugins/sj-multiview/sj-multiview.dll 입니다. 이전 obs-multiview-plus 폴더와 중복 설치하지 마세요. 배포 ZIP의 Install-SJ33.ps1로 이전합니다. 아래 과거 배포 경로보다 이 안내를 우선합니다.
+
 # SJ-Multiview
 
-SunjooAn · v0.7.3 · OBS 33 전용 · Windows x64
+SunjooAn · v0.7.5 · OBS 33 전용 · Windows x64
+
+독을 다시 열 때 저장한 레이아웃으로 영상 타일과 표시 장치를 새로 만듭니다. 레이아웃을 다시 저장하지 않아도 됩니다.
+
+동일 소스의 같은 크기 SDR 타일에 프레임을 공유합니다. OBS 실행 전 SJ_MV_GPU_TIMING=1을 설정하면 타일별 GPU 측정값을 로그에 기록합니다.
 
 동일 타일의 탈리 계산을 공유하고 최소화 중 영상 출력을 중단합니다.
 

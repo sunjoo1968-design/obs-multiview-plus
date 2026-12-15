@@ -1,5 +1,5 @@
 param([string]$ObsPath = 'C:\Program Files\obs-studio', [switch]$WithSceneAnchor, [switch]$WithSourceSwitcher,
-      [string]$PluginDllPath = 'build/Release/obs-multiview-plus.dll',
+      [string]$PluginDllPath = 'build/Release/sj-multiview.dll',
       [ValidateRange(0,100)][int]$ExpectedMemoryLeaks = 0,
       [switch]$InitializeBeforeTest,
       [ValidateRange(1,40)][int]$LeakCycles = 1,
@@ -27,14 +27,14 @@ try {
         Copy-Item -LiteralPath (Join-Path $ObsPath "obs-plugins\64bit\$dll.dll") -Destination $pluginPath
     }
     if ($LeakProbeMode -ne 'baseline') {
-        Copy-Item -LiteralPath $PluginDllPath -Destination (Join-Path $pluginPath 'obs-multiview-plus.dll')
+        Copy-Item -LiteralPath $PluginDllPath -Destination (Join-Path $pluginPath 'sj-multiview.dll')
     }
     if ($LeakProbeMode) {
         Copy-Item build/Release/obs-multiview-leak-probe.dll -Destination $pluginPath
         $env:MV_LEAK_MODE = $LeakProbeMode
     } else { Copy-Item build/Release/obs-multiview-smoke.dll -Destination $pluginPath }
     if ($WithSceneAnchor) {
-        Copy-Item -LiteralPath (Join-Path $ObsPath 'obs-plugins\64bit\scene-anchor.dll') -Destination $pluginPath
+        Copy-Item -LiteralPath (Join-Path $ObsPath 'obs-plugins\64bit\sj-scene-tree.dll') -Destination $pluginPath
     }
     if ($WithSourceSwitcher) {
         Copy-Item -LiteralPath (Join-Path $ObsPath 'obs-plugins\64bit\source-switcher.dll') -Destination $pluginPath

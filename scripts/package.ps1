@@ -7,8 +7,8 @@ try {
     $version = $Matches[1]
     $destination = Join-Path $projectRoot "release/$version"
     New-Item -ItemType Directory -Force $destination | Out-Null
-    Compress-Archive -Path dist/obs-plugins,dist/data -DestinationPath "$destination/obs-multiview-plus-$version-windows-x64.zip" -Force
-    Copy-Item -LiteralPath dist/obs-plugins/64bit/obs-multiview-plus.dll -Destination $destination -Force
+    Compress-Archive -Path dist/plugins -DestinationPath "$destination/obs-multiview-plus-$version-windows-x64.zip" -Force
+    Copy-Item -LiteralPath dist/plugins/sj-multiview/sj-multiview.dll -Destination $destination -Force
     Copy-Item -LiteralPath README.md,LICENSE -Destination $destination -Force
     $releaseNotes = "docs/04-report/release-$version.md"
     if (Test-Path -LiteralPath $releaseNotes) {

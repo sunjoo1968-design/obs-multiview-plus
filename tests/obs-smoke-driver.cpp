@@ -45,7 +45,7 @@ bool finished = false;
 
 void checkSceneAnchor(const QString &phase)
 {
-    if (!obs_get_module("scene-anchor")) return;
+    if (!obs_get_module("sj-scene-tree")) return;
     auto *main = static_cast<QWidget *>(obs_frontend_get_main_window());
     auto *dock = main ? main->findChild<QDockWidget *>("scene_anchor_dock") : nullptr;
     auto *tree = dock ? dock->findChild<QTreeView *>() : nullptr;
@@ -298,6 +298,10 @@ void exerciseReopen()
             auto *reopened = findWindow(QString::fromUtf8(mv::WindowTitle));
             record("reopen_visible", reopened != nullptr);
             capture(reopened, "reopened");
+            int rendering = 0;
+            if (reopened) for (auto *tile : reopened->findChildren<QWidget *>("multiviewTile"))
+                if (tile->property("sjFrameDrawn").toBool()) ++rendering;
+            record("reopened_video_callbacks", rendering >= 4);
             checkSceneAnchor("reopened");
             bool bothRed = false;
             if (reopened) for (auto *tile : reopened->findChildren<QWidget *>("multiviewTile")) {
@@ -389,7 +393,7 @@ void editSettings()
     });
     settings->trigger();
     // Verify actual persisted positions, not just the preview's drawing.
-    const QString configPath = QDir(QCoreApplication::applicationDirPath()).absoluteFilePath("../../config/obs-studio/plugin_config/obs-multiview-plus/layout.json");
+    const QString configPath = QDir(QCoreApplication::applicationDirPath()).absoluteFilePath("../../config/obs-studio/plugin_config/sj-multiview/layout.json");
     QFile saved(configPath);
     if (saved.open(QIODevice::ReadOnly)) {
         const auto cells = QJsonDocument::fromJson(saved.readAll()).object()["tiles"].toArray();
