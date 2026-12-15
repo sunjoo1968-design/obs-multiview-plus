@@ -1,3 +1,4 @@
+#include <QMap>
 #include "video-tile.hpp"
 #include "tally-obs.hpp"
 #include "resource-monitor.hpp"
@@ -41,6 +42,7 @@ struct SourceRef {
 
 // One GUI refresh owns the references. Never retain the buses across collection changes.
 struct VideoTile::BusState {
+    QMap<QPair<QString, QString>, QPair<bool, bool>> tally;
     SourceRef program{nullptr}, preview{nullptr};
     bool initialized = false, studio = false;
 
@@ -204,7 +206,7 @@ void VideoTile::createDisplay()
              static_cast<void *>(this), int(suspended_), int(isVisible()), int(surface_->isVisible()),
              static_cast<void *>(surface_->windowHandle()), int(surface_->windowHandle() && surface_->windowHandle()->isExposed()),
              surface_->width(), surface_->height());
-    if (suspended_ || !surface_->isVisible() || !isVisible())
+    if (window()->isMinimized() || suspended_ || !surface_->isVisible() || !isVisible())
         return;
     if (!surface_->windowHandle() || !surface_->windowHandle()->isExposed())
         return;
@@ -231,7 +233,9 @@ void VideoTile::createDisplay()
             blog(LOG_ERROR, "[obs-multiview] Failed to create tile display");
         }
     } else {
-        obs_display_resize(display_, width, height);
+        uint32_t w = 0, h = 0;
+        obs_display_size(display_, &w, &h);
+        if (w != width || h != height) obs_display_resize(display_, width, height);
     }
     if (display_)
         obs_display_set_enabled(display_, true);
@@ -299,6 +303,10 @@ void VideoTile::frontendEvent(obs_frontend_event event, void *data)
 
 void VideoTile::refresh(BusState *shared)
 {
+    if (window()->isMinimized()) {
+        if (display_ && obs_display_enabled(display_)) obs_display_set_enabled(display_, false);
+        return;
+    }
     if (suspended_ || !isVisible())
         return;
     const bool stats = config_.kind == TileKind::Stats;
@@ -345,8 +353,16 @@ void VideoTile::refresh(BusState *shared)
             BusState local;
             auto &buses = shared ? *shared : local;
             buses.read();
-            red = buses.program.value && sourceOnRoot(buses.program.value, next, basis);
-            green = buses.studio && buses.preview.value && sourceOnRoot(buses.preview.value, next, basis);
+            const auto key = qMakePair(config_.uuid, config_.tallyUuid);
+            auto hit = buses.tally.constFind(key);
+            if (hit == buses.tally.constEnd()) {
+                red = buses.program.value && sourceOnRoot(buses.program.value, next, basis);
+                green = buses.studio && buses.preview.value && sourceOnRoot(buses.preview.value, next, basis);
+                buses.tally.insert(key, qMakePair(red, green));
+            } else {
+                red = hit.value().first;
+                green = hit.value().second;
+            }
         }
     }
     // Release outside the render mutex: source destruction may enter graphics.
