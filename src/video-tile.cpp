@@ -318,7 +318,9 @@ bool VideoTile::eventFilter(QObject *watched, QEvent *event)
         (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick)) {
         auto *mouse = static_cast<QMouseEvent *>(event);
         if (mouse->button() == Qt::LeftButton) {
-            switchScene(event->type() == QEvent::MouseButtonDblClick);
+            if (linkedClick) {
+                if (!suspended_ && event->type() == QEvent::MouseButtonPress) linkedClick();
+            } else switchScene(event->type() == QEvent::MouseButtonDblClick);
             return true;
         }
     }

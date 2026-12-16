@@ -8,6 +8,7 @@
 #include <util/bmem.h>
 
 #include <QAction>
+#include <QAbstractItemView>
 #include <QApplication>
 #include <QCloseEvent>
 #include <QComboBox>
@@ -25,6 +26,7 @@
 #include <QScreen>
 #include <QToolBar>
 #include <QTimer>
+#include "controller-link.hpp"
 #include <QLabel>
 #include <QStatusBar>
 
@@ -101,7 +103,8 @@ public:
 		}
 		arrange();
 	}
-	void suspend() { for (auto *tile : tiles) tile->suspend(); }
+	const auto &linkedTiles() const { return tiles; }
+    void suspend() { for (auto *tile : tiles) tile->suspend(); }
 	void resume() { for (auto *tile : tiles) tile->resume(); }
 protected:
 	void showEvent(QShowEvent *event) override { QWidget::showEvent(event); refreshTimer.start(); }
@@ -148,6 +151,17 @@ public:
 		setCentralWidget(canvas);
 		toolbar = addToolBar(QStringLiteral("멀티뷰"));
 		toolbar->setMovable(false);
+        meBox=new QComboBox(toolbar);
+        meBox->setObjectName("sjMe");
+        meBox->addItem("기존 레이아웃");
+        toolbar->addWidget(meBox);
+        arm=toolbar->addAction("클릭 전환");
+        arm->setCheckable(true);
+        arm->setEnabled(false);
+        connect(meBox,&QComboBox::currentIndexChanged,this,[this]{arm->setChecked(false);syncLink();});
+        auto *timer=new QTimer(this);
+        connect(timer,&QTimer::timeout,this,[this]{syncLink();});
+        timer->start(400);
 		auto *settings = toolbar->addAction(QStringLiteral("레이아웃 설정"));
 		connect(settings, &QAction::triggered, this, [this] { edit(); });
 		auto *save = toolbar->addAction(QStringLiteral("프리셋 내보내기"));
@@ -185,6 +199,80 @@ public:
 		});
 	}
 	bool initialized = false;
+QComboBox *meBox=nullptr;
+QAction *arm=nullptr;
+QByteArray snapshot, layoutKey, route;
+void syncLink(){
+    if(!initialized || !isVisible())return;
+    auto state=linkview::controller();
+    auto banks=state["banks"].toArray();
+    int me=meBox->currentIndex()-1;
+    {
+        QSignalBlocker block(meBox);
+        while(meBox->count()>banks.size()+1)meBox->removeItem(meBox->count()-1);
+        for(int n=0;n<banks.size();++n){
+            auto obj=banks[n].toObject();
+            int g=obj["group"].toInt();
+            QString name=obj["label"].toString()+" · "+(g?QString(QChar('A'+g-1)):"독립");
+            if(meBox->count()<=n+1)meBox->addItem(name);
+            else if(meBox->itemText(n+1)!=name)meBox->setItemText(n+1,name);
+        }
+        if(me>=banks.size()){meBox->setCurrentIndex(0);me=-1;arm->setChecked(false);}
+    }
+    arm->setEnabled(me>=0);
+    if(me<0){
+        if(!layoutKey.isEmpty()){canvas->apply(config);layoutKey.clear();statusBar()->clearMessage();}
+        return;
+    }
+    auto bank=banks[me].toObject();
+    auto cams=bank["cameras"].toArray();
+    auto selected=bank["selected"].toInt();
+        QByteArray nextRoute=state["linked"].toBool()?"group":"single";
+    for(auto row:banks)nextRoute+=":"+QByteArray::number(row.toObject()["group"].toInt());
+    if(route!=nextRoute){route=nextRoute;arm->setChecked(false);}
+    snapshot=QJsonDocument(state).toJson(QJsonDocument::Compact);
+    mv::LayoutConfig grid;
+    int count=int(cams.size());
+    grid.columns=std::max(1,int(std::ceil(std::sqrt(count))));
+    grid.rows=std::max(1,(count+grid.columns-1)/grid.columns);
+    QByteArray key=QByteArray::number(me);
+    for(int i=0;i<count;++i){
+        auto uuid=cams[i].toObject()["uuid"].toString();
+        key+=":"+uuid.toUtf8();
+        grid.tiles.append(mv::TileConfig{me?mv::TileKind::Source:mv::TileKind::Scene,uuid,"",uuid,i%grid.columns,i/grid.columns,1,1});
+    }
+    if(key!=layoutKey){
+        arm->setChecked(false);
+        layoutKey=key;
+        canvas->apply(grid);
+        for(int i=0;i<count;++i)canvas->linkedTiles()[i]->linkedClick=[this,me,i]{
+            if(!arm->isChecked()||meBox->currentIndex()!=me+1)return;
+            if(!linkview::controller(me,i,snapshot)["accepted"].toBool()){
+                arm->setChecked(false);
+                statusBar()->showMessage("전환 보류 · 상태 확인 후 클릭 전환을 다시 켜세요",2500);
+            }
+        };
+    }
+    auto &tiles=canvas->linkedTiles();
+    mv::VideoTile::refreshVideos(tiles);
+    QSet<QString> pgm,pvw;
+    bool connected=linkview::tally(pgm,pvw);
+    QStringList red,green,diff;
+    for(int i=0;i<count;++i){
+        auto cam=cams[i].toObject();
+        auto name=cam["name"].toString(),alias=cam["alias"].toString();
+        auto num=QString::number(i+1);
+        int flags=tiles[i]->busFlags();
+        if(flags&1)red<<num;
+        if(flags&2)green<<num;
+        bool mismatch=connected && flags!=((pgm.contains(name)?1:0)|(pvw.contains(name)?2:0));
+        if(mismatch)diff<<num;
+        tiles[i]->linkedName(QString(i==selected?"● ":"")+(cam["warning"].toBool()||mismatch?"⚠ ":"")+"CAM "+num+" · "+(alias.isEmpty()?name:alias));
+    }
+    auto list=[](const QStringList &l){return l.empty()?QStringLiteral("–"):l.join(",");};
+    if(!statusBar()->currentMessage().startsWith("전환 보류"))
+        statusBar()->showMessage(QString("%1 · %2   선택 %3   PGM %4   PVW %5   Tally %6").arg(meBox->currentText(),state["linked"].toBool()&&bank["group"].toInt()?"연동":"개별",QString::number(selected+1),list(red),list(green),!connected?"미연결":diff.empty()?QStringLiteral("일치"):"차이 "+list(diff)));
+}
 	void shutdown() { canvas->suspend(); close(); }
 protected:
 	void keyPressEvent(QKeyEvent *event) override
@@ -194,6 +282,7 @@ protected:
 	}
 	void closeEvent(QCloseEvent *event) override
     {
+        arm->setChecked(false);
         QMainWindow::closeEvent(event);
         if (!event->isAccepted()) return;
         canvas->suspend();
@@ -208,6 +297,8 @@ protected:
             // Create native surfaces after the parent window has been shown.
             if (!isVisible() || initialized) return;
             initialized = true;
+            layoutKey.clear();
+            if(meBox->currentIndex()>0){syncLink();if(meBox->currentIndex()>0)return;}
             canvas->apply(config);
         });
     }
@@ -216,7 +307,8 @@ private:
 	void apply(const mv::LayoutConfig &candidate)
 	{
 		if (!writeLayout(settingsPath(), candidate)) { warn(QStringLiteral("설정을 저장하지 못했습니다.")); return; }
-		config = candidate;
+		meBox->setCurrentIndex(0);
+        config = candidate;
 		canvas->apply(config);
 	}
 	void edit()

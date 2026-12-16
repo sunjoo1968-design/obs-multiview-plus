@@ -8,6 +8,7 @@
 #include <obs-frontend-api.h>
 #include <mutex>
 #include <memory>
+#include <functional>
 
 class QLabel;
 class QTimer;
@@ -20,6 +21,9 @@ public:
     ~VideoTile() override;
     void setClickOptions(bool single, bool doubleTransition);
     void suspend();
+    std::function<void()> linkedClick;
+    int busFlags() const { return tallyStyle_; }
+    void linkedName(const QString &name) { config_.label = name; }
     void resume();
     static void refreshVideos(const QVector<VideoTile *> &tiles);
 
