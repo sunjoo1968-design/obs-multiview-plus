@@ -339,6 +339,7 @@ class MultiviewWindow final : public QMainWindow {
             if (i < 0 || i >= screens.size())
                 return;
             anchor = QPoint(-1, 0);
+            disconnected.clear();
             savedMonitor = screens[i]->name();
             if (isFullScreen())
                 leaveFullscreen();
@@ -348,8 +349,26 @@ class MultiviewWindow final : public QMainWindow {
             schedulePlacement();
             savePrefs();
         });
-        connect(qApp, &QGuiApplication::screenAdded, this, [this](QScreen *) { refreshMonitors(); });
-        connect(qApp, &QGuiApplication::screenRemoved, this, [this](QScreen *) {
+        if (!savedMonitor.isEmpty() && monitors->findData(savedMonitor)<0) {
+            disconnected=savedMonitor; restoreAnchor=anchor; restoreSize=savedSize;
+        }
+        connect(qApp, &QGuiApplication::screenAdded, this, [this](QScreen *) {
+            refreshMonitors();
+            QTimer::singleShot(300,this,[this]{
+                if(disconnected.isEmpty())return;
+                for(auto *s:QGuiApplication::screens())if(s->name()==disconnected){
+                    savedMonitor=disconnected; disconnected.clear(); anchor=restoreAnchor;
+                    savedSize=restoreSize; userResize=false; settle.stop();
+                    if(normal()) place(s);
+                    else if(!isVisible()) initialized=false;
+                    savePrefs();break;
+                }
+            });
+        });
+        connect(qApp, &QGuiApplication::screenRemoved, this, [this](QScreen *removed) {
+            if(disconnected.isEmpty() && removed->name()==savedMonitor){
+                disconnected=savedMonitor; restoreAnchor=anchor; restoreSize=savedSize;settle.stop();
+            }
             refreshMonitors();
             if (isFullScreen())
                 leaveFullscreen();
@@ -608,9 +627,9 @@ class MultiviewWindow final : public QMainWindow {
     QString prefPath() const { return QFileInfo(settingsPath()).dir().filePath("window.ini"); }
     void savePrefs() {
         QSettings prefs(prefPath(), QSettings::IniFormat);
-        prefs.setValue("screen", savedMonitor);
-        prefs.setValue("offset", anchor);
-        prefs.setValue("canvas", savedSize);
+        prefs.setValue("screen", disconnected.isEmpty()?savedMonitor:disconnected);
+        prefs.setValue("offset", disconnected.isEmpty()?anchor:restoreAnchor);
+        prefs.setValue("canvas", disconnected.isEmpty()?savedSize:restoreSize);
         prefs.setValue("portrait", config.portrait);
         prefs.setValue("aspect", aspectLock->isChecked());
         prefs.setValue("top", pinned->isChecked());
@@ -695,7 +714,7 @@ class MultiviewWindow final : public QMainWindow {
             if (!watched.contains(s)) {
                 watched.insert(s);
                 connect(s, &QScreen::availableGeometryChanged, this, [this] { schedulePlacement(); });
-                connect(s, &QScreen::logicalDotsPerInchChanged, this, [this] { schedulePlacement(); });
+                connect(s, &QScreen::logicalDotsPerInchChanged, this, [this] { refreshMonitors(); schedulePlacement(); });
                 connect(s, &QObject::destroyed, this, [this, s] { watched.remove(s); });
             }
         }
@@ -746,11 +765,9 @@ class MultiviewWindow final : public QMainWindow {
             int room = std::max(1, maxH - chrome);
             bool fill = fit->isChecked() || !savedSize.isValid();
             int vh = fill ? room : std::clamp(savedSize.height(), 1, room);
-            int vw = qRound(vh * ratio());
-            if (vw > maxW) {
-                vw = maxW;
-                vh = qRound(vw / ratio());
-            }
+            const QSize fitted=mv::fitCanvas(maxW,vh,config.portrait);
+            int vw=fitted.width();
+            vh=fitted.height();
             if (!aspectLock->isChecked() && savedSize.isValid() && !fit->isChecked()) {
                 vw = std::min(savedSize.width(), maxW);
                 vh = std::min(savedSize.height(), room);
@@ -834,7 +851,9 @@ class MultiviewWindow final : public QMainWindow {
     QElapsedTimer idle;
     QPoint anchor;
     QSize savedSize;
-    QString savedMonitor;
+    QString savedMonitor, disconnected;
+    QPoint restoreAnchor;
+    QSize restoreSize;
     QWidget *menuPanel = nullptr;
     QBoxLayout *rows = nullptr;
     QToolButton *clickButton, *setupButton, *heightButton, *fullButton, *presetButton, *fold;

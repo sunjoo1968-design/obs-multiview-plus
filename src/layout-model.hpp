@@ -2,8 +2,15 @@
 #include <QJsonObject>
 #include <QString>
 #include <QVector>
+#include <QSize>
 
 namespace mv {
+inline QSize fitCanvas(int width,int height,bool portrait) {
+    const double ratio = portrait ? 9.0/16 : 16.0/9;
+    int h=qMax(1,height),w=qMax(1,qRound(h*ratio));
+    if(w>width){w=qMax(1,width);h=qMax(1,qRound(w/ratio));}
+    return {w,h};
+}
 enum class TileKind { Program, Preview, Scene, Source, Stats, Empty, Clock, Resources };
 struct TileConfig {
     TileKind kind = TileKind::Empty;

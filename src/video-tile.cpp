@@ -79,7 +79,7 @@ struct VideoTile::SharedFrame {
         }
     }
     bool draw(obs_source_t *src, int w, int h, uint32_t sw, uint32_t sh) {
-        if (w > 1280 || h > 720 || gs_get_color_space() != GS_CS_SRGB) return false;
+        if (w<=0 || h<=0 || w>1280 || h>1280 || w*h>1280*720 || gs_get_color_space() != GS_CS_SRGB) return false;
         const auto now = obs_get_video_frame_time();
         if (!now) return false;
         if (!render) render = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
@@ -114,6 +114,7 @@ void VideoTile::refreshVideos(const QVector<VideoTile *> &tiles)
     for (auto *tile : tiles) {
         if (!isVideo(tile->config_.kind)) continue;
         tile->refresh(&buses);
+        if (!tile->isVisible() || tile->window()->isMinimized() || !tile->surface_->isVisible()) continue;
         if (tile->config_.kind == TileKind::Source || tile->config_.kind == TileKind::Scene) {
             const QSize size = tile->surface_->size() * tile->devicePixelRatioF();
             const auto key = tile->config_.uuid + QString("/%1x%2").arg(size.width()).arg(size.height());
@@ -277,6 +278,12 @@ void VideoTile::createDisplay()
         return;
     if (!surface_->windowHandle() || !surface_->windowHandle()->isExposed())
         return;
+    void *nativeWindow=reinterpret_cast<void *>(surface_->winId());
+    if(display_ && displayWindow_!=nativeWindow){
+        obs_display_remove_draw_callback(display_,draw,this);
+        obs_display_destroy(display_);
+        display_=nullptr;
+    }
     const auto dpr = surface_->devicePixelRatioF();
     uint32_t width = uint32_t(std::max(1, qRound(surface_->width() * dpr)));
     uint32_t height = uint32_t(std::max(1, qRound(surface_->height() * dpr)));
@@ -286,7 +293,8 @@ void VideoTile::createDisplay()
         info.cy = height;
         info.format = GS_BGRA;
         info.zsformat = GS_ZS_NONE;
-        info.window.hwnd = reinterpret_cast<void *>(surface_->winId());
+        displayWindow_=nativeWindow;
+        info.window.hwnd = nativeWindow;
         display_ = obs_display_create(&info, 0xFF080A0C);
         if (smokeLog_)
             blog(LOG_INFO, "[mv-display] tile=%p kind=%d hwnd=%p create=%p size=%ux%u rect=%d,%d,%d,%d exposed=%d",
@@ -304,14 +312,18 @@ void VideoTile::createDisplay()
         obs_display_size(display_, &w, &h);
         if (w != width || h != height) obs_display_resize(display_, width, height);
     }
-    if (display_)
+    if (display_ && !obs_display_enabled(display_))
         obs_display_set_enabled(display_, true);
 }
 
 bool VideoTile::eventFilter(QObject *watched, QEvent *event)
 {
-    if (watched == surface_->windowHandle() && event->type() == QEvent::Expose)
-        QTimer::singleShot(0, this, [this] { createDisplay(); });
+    if ((watched==surface_ || watched==surface_->windowHandle()) &&
+        (event->type()==QEvent::Expose || event->type()==QEvent::WinIdChange || event->type()==QEvent::DevicePixelRatioChange)
+        && !resizePending_ && isVideo(config_.kind)) {
+        resizePending_=true;
+        QTimer::singleShot(0,this,[this]{resizePending_=false;createDisplay();});
+    }
     if (watched == surface_ && (event->type() == QEvent::Resize || event->type() == QEvent::Show))
         QTimer::singleShot(0, this, [this] { updateNameOverlay(); createDisplay(); });
     if ((watched == surface_ || watched == name_) &&

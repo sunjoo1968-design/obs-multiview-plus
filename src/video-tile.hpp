@@ -51,6 +51,8 @@ private:
     QTimer *timer_ = nullptr;
     std::shared_ptr<ResourceMonitor> resourceMonitor_;
     obs_display_t *display_ = nullptr;
+    void *displayWindow_ = nullptr;
+    bool resizePending_ = false;
     // The mutex protects the render snapshot; OBS references never outlive it.
     std::mutex mutex_;
     QImage nameImage_;

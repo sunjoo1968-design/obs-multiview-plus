@@ -10,6 +10,11 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
     int failures = 0;
     auto check = [&](bool pass, const char *name) { if (!pass) { qCritical() << "FAIL:" << name; ++failures; } };
+    for(double dpi:{1.,1.25,1.5}) for(bool portrait:{true,false}) {
+        int w=qRound(1920/dpi),h=qRound(1080/dpi)-96;
+        auto fit=mv::fitCanvas(w,h,portrait);
+        check(fit.width()<=w && fit.height()<=h && qAbs(fit.width()-(portrait?9./16:16./9)*fit.height())<1.1,"DPI fit");
+    }
     for (auto kind : {mv::TileKind::Clock, mv::TileKind::Resources}) {
         auto configured = mv::defaultLayout();
         configured.tiles[2].kind = kind;
