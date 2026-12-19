@@ -1,3 +1,4 @@
+#include "sj-ui.hpp"
 #include "settings-dialog.hpp"
 #include "layout-preview.hpp"
 #include "version.hpp"
@@ -34,6 +35,8 @@ SettingsDialog::SettingsDialog(QWidget *parent, const LayoutConfig &config) : QD
 {
     setWindowTitle(QStringLiteral("멀티뷰 설정")); resize(1200, 740);
     auto *root = new QVBoxLayout(this);
+    ui::decorate(this,root,"멀티뷰 레이아웃");
+    ui::fit(this,1180,740);
     auto *top = new QHBoxLayout;
     ratio_ = new QComboBox(this); ratio_->addItems({QStringLiteral("가로 16:9"), QStringLiteral("세로 9:16")});
     preset_ = new QComboBox(this);
@@ -48,7 +51,7 @@ SettingsDialog::SettingsDialog(QWidget *parent, const LayoutConfig &config) : QD
     auto *applyPreset = new QPushButton(QStringLiteral("프리셋 적용"), this);
 
 
-    top->addWidget(ratio_); top->addWidget(preset_); top->addWidget(applyPreset);
+    top->addWidget(new QLabel("화면 비율")); top->addWidget(ratio_); top->addSpacing(10); top->addWidget(new QLabel("프리셋")); top->addWidget(preset_); top->addWidget(applyPreset);
 
     top->addStretch(); root->addLayout(top);
     auto *options = new QHBoxLayout;
@@ -58,10 +61,15 @@ SettingsDialog::SettingsDialog(QWidget *parent, const LayoutConfig &config) : QD
     options->addWidget(names_); options->addWidget(click_); options->addWidget(doubleClick_); options->addStretch();
     root->addLayout(options);
     auto *help = new QLabel(QStringLiteral("왼쪽 배치에서 칸을 드래그하여 위치를 바꾸세요. 큰 화면을 작은 화면 영역으로 옮기면 두 영역 전체가 교환됩니다.\n클릭: 스튜디오 모드에서는 프리뷰 선택, 일반 모드에서는 현재 장면 변경. 더블 클릭 전환은 별도 옵션입니다."), this);
-    help->setWordWrap(true); root->addWidget(help);
+    help->setWordWrap(true);help->setProperty("sjMuted",true);
+    click_->setToolTip(help->text());doubleClick_->setToolTip(help->text());
+    help->setText("왼쪽에서 칸을 끌어 교환하고 오른쪽에서 장면과 소스를 지정하세요.");
+    root->addWidget(help);
     auto *splitter = new QSplitter(Qt::Horizontal, this);
     preview_ = new LayoutPreview(splitter);
     table_ = new QTableWidget(0, 4, splitter);
+    table_->verticalHeader()->setDefaultSectionSize(qMax(38,fontMetrics().height()+20));
+    table_->setAlternatingRowColors(true);
     table_->setHorizontalHeaderLabels({QStringLiteral("종류"), QStringLiteral("장면 / 소스"), QStringLiteral("표시 이름 (선택)"), QStringLiteral("탈리 기준 소스")});
     table_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
@@ -82,14 +90,11 @@ SettingsDialog::SettingsDialog(QWidget *parent, const LayoutConfig &config) : QD
     auto *add = new QPushButton(QStringLiteral("빈칸 추가"), this);
     auto *remove = new QPushButton(QStringLiteral("선택 칸 삭제"), this);
     auto *refresh = new QPushButton(QStringLiteral("장면·소스 목록 새로 고침"), this);
-    actions->addWidget(add); actions->addWidget(remove); actions->addWidget(refresh); actions->addStretch(); root->addLayout(actions);
-    auto *identity = new QLabel(QString::fromUtf8(Identity), this);
-    identity->setObjectName("creatorVersionLabel");
-    identity->setTextFormat(Qt::PlainText); identity->setStyleSheet("font-size: 11px;");
-    actions->addWidget(identity);
+    actions->addWidget(add); actions->addWidget(remove); actions->addWidget(refresh); actions->addStretch(); 
+    ui::role(remove,"stop");
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, this);
     buttons->button(QDialogButtonBox::Save)->setText(QStringLiteral("저장"));
-    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("취소")); root->addWidget(buttons);
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("취소")); ui::role(buttons->button(QDialogButtonBox::Save),"primary"); actions->addWidget(buttons);root->addLayout(actions);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, this, [this] {
         const auto issue = validateLayout(resultConfig());

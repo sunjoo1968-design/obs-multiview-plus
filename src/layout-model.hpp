@@ -11,13 +11,14 @@ inline QSize fitCanvas(int width,int height,bool portrait) {
     if(w>width){w=qMax(1,width);h=qMax(1,qRound(w/ratio));}
     return {w,h};
 }
-enum class TileKind { Program, Preview, Scene, Source, Stats, Empty, Clock, Resources };
+enum class TileKind { Program, Preview, Scene, Source, Stats, Empty, Clock, Resources, Tree, Sources };
 struct TileConfig {
     TileKind kind = TileKind::Empty;
     QString uuid;
     QString label;
     QString tallyUuid;
     int x = 0, y = 0, w = 1, h = 1;
+    QString binding;
 };
 struct LayoutConfig {
     bool portrait = false;

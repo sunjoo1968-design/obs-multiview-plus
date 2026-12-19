@@ -1,3 +1,6 @@
+#include <QMessageBox>
+#include <QTabWidget>
+#include <QLineEdit>
 #include <QCheckBox>
 #include <QPushButton>
 // Test-only module. Never install or distribute with the production plugin.
@@ -421,29 +424,88 @@ void startLegacyChecks()
         QTimer::singleShot(1000,qApp,[]{
             auto *w=findWindow(QString::fromUtf8(mv::WindowTitle));
             if(!w){record("show",false);finish();return;}
-            for(auto *act:w->findChildren<QAction*>())
-                if(act->text().contains("WebRTC")) act->trigger();
-            auto *d=qobject_cast<QDialog*>(findWindow(QStringLiteral("SJ-Multiview · 무선 송출")));
-            if(!d){record("wire window",false);finish();return;}
-            for(auto *c:d->findChildren<QCheckBox*>()) c->setChecked(c->text()=="WebRTC"||c->text()=="이름");
-            for(auto *b:d->findChildren<QComboBox*>())
-                if(!b->currentData().isValid() && b->currentText()!="30"){b->clear();b->addItem("127.0.0.1");}
-            for(auto *b:d->findChildren<QPushButton*>())
-                if(b->text().contains("다시 적용")) b->click();
-            QTimer::singleShot(6500,qApp,[w,d]{
-                QFile diag(output+"/ui.txt");diag.open(QIODevice::WriteOnly);
-                for(auto *l:d->findChildren<QLabel*>()) if(!l->text().contains("접속번호")) diag.write(l->text().toUtf8()+" | ");
-                for(auto *c:d->findChildren<QCheckBox*>()) if(c->isChecked()) diag.write(c->text().toUtf8());
-                for(auto *l:d->findChildren<QLabel*>())if(l->text().contains("접속번호")){
-                    QFile f(output+"/pin");
-                    if(f.open(QIODevice::WriteOnly)) f.write(l->text().right(6).toLatin1());
+            auto *manager=w->findChild<QDialog*>("outputManager");
+            auto *pd=w->findChild<QDialog*>("channel_pd");
+            if(!manager||!pd){record("manager",false);finish();return;}
+            auto press=[](QWidget *parent,QString text){
+                for(auto *b:parent->findChildren<QPushButton*>())
+                    if(b->text()==text&&b->window()==parent){b->click();return true;}
+                return false;
+            };
+            auto shot=[](QWidget *widget,const QString &file){
+                widget->grab().save(output+"/"+file+".png");
+            };
+            manager->show();
+            shot(manager,"outputs");
+            auto *preset=manager->findChild<QComboBox*>("outputPresets");
+            auto *name=manager->findChild<QLineEdit*>("matrixName_pd");
+            if(!preset||!name){record("matrix",false);finish();return;}
+            const auto before=name->text();
+            preset->setEditText("QA portable preset");
+            press(manager,"구성 저장");
+            name->setText("temporary");
+            QTimer::singleShot(60,qApp,[]{
+                auto *msg=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if(msg&&msg->button(QMessageBox::Yes))msg->button(QMessageBox::Yes)->click();
+            });
+            press(manager,"불러오기");
+            record("preset_restore_name",name->text()==before);
+            auto *screen=pd->findChild<QComboBox*>("targetScreen");
+            auto *host=pd->findChild<QComboBox*>("webHost");
+            auto *wire=pd->findChild<QCheckBox*>("wired");
+            auto *web=pd->findChild<QCheckBox*>("web");
+            auto *apply=pd->findChild<QPushButton*>("applyChannel");
+            auto *tabs=pd->findChild<QTabWidget*>();
+            if(!screen||!host||!wire||!web||!apply||!tabs){record("settings_controls",false);finish();return;}
+            record("portable_clears_bindings",screen->currentData().toString().isEmpty()&&host->currentIndex()==-1);
+            QTimer::singleShot(80,qApp,[shot]{
+                if(auto *modal=qobject_cast<QDialog*>(QApplication::activeModalWidget())){
+                    shot(modal,"designer");record("designer",modal->windowTitle().contains("배치"));
+                    modal->reject();
                 }
-                w->close();
-                QTimer::singleShot(14500,qApp,[]{
+            });
+            press(manager,"편집");
+            manager->hide();
+            pd->show();
+            for(int i=0;i<tabs->count();++i){
+                tabs->setCurrentIndex(i);shot(pd,QString("tab-%1").arg(i));
+            }
+            record("channel_tabs",tabs->count()==4);
+            auto projection=[]{
+                for(auto *widget:QApplication::topLevelWidgets())if(widget->objectName()=="projector_pd"&&widget->isVisible())return true;
+                return false;
+            };
+            wire->setChecked(true);web->setChecked(false);
+            for(auto *box:pd->findChildren<QCheckBox*>())if(box->text()=="전체 화면")box->setChecked(false);
+            screen->addItem("absent","unplugged-test-target");screen->setCurrentIndex(screen->count()-1);
+            apply->click();record("missing_screen_no_fallback",!projection());
+            screen->setCurrentIndex(1);apply->click();
+            record("assigned_screen_restored",projection());
+            host->clear();host->addItem("127.0.0.1");web->setChecked(true);
+            apply->click();
+            QTimer::singleShot(6000,qApp,[w,pd,wire,web,apply,projection]{
+                auto *addr=pd->findChild<QLabel*>("webAddress");
+                if(!addr||!addr->text().contains("접속번호")){record("pin",false);finish();return;}
+                auto previous=addr->text();
+                wire->setChecked(false);apply->click();
+                record("wired_stop_only",!projection()&&previous==addr->text());
+                wire->setChecked(true);apply->click();
+                record("wired_resume_keeps_qr",projection()&&previous==addr->text());
+                pd->hide();w->close();
+                QTimer::singleShot(600,qApp,[pd,addr,previous,projection]{
+                    record("after_close_wired_and_qr",projection()&&addr->text()==previous);
+                    QFile file(output+"/pin");
+                    if(file.open(QIODevice::WriteOnly))file.write(addr->text().right(6).toLatin1());
+                });
+                QTimer::singleShot(13300,qApp,[web,apply,projection,pd]{
                     record("frames after dock close",QFile::exists(output+"/received"));
+                    web->setChecked(false);apply->click();
+                    record("web_stop_only",projection()&&pd->findChild<QLabel*>("webAddress")->text().isEmpty());
                     finish();
                 });
             });
+
+
         });
         return;
     }

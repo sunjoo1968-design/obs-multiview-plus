@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>SJ-Multiview · SunjooAn v1.1.0</title>
+<title>SJ-Multiview · SunjooAn v1.2.0</title>
 <style>
 body{margin:0;background:black;color:white;font:14px system-ui;overflow:hidden}
 video{position:fixed;transform-origin:0 0;touch-action:manipulation}
@@ -14,13 +14,13 @@ small{color:#b5c0d5}
 </style>
 <video playsinline webkit-playsinline autoplay muted></video>
 <section id="notice" role="status">
-<small>SJ-Multiview · SunjooAn v1.1.0</small>
+<small>SJ-Multiview · SunjooAn v1.2.0</small>
 <strong id="message">영상 연결 준비 중</strong>
 <button id="play" hidden>화면을 눌러 재생</button>
 <div><button id="again">다시 연결</button><button id="pin">접속번호 입력</button></div>
 </section>
 <aside><span id="state">연결 중</span><button id="full">전체 화면</button><button id="sound">소리 켜기</button>
-<button id="reset">전체 보기</button><small>SunjooAn · v1.1.0</small></aside>
+<button id="reset">전체 보기</button><small>SunjooAn · v1.2.0</small></aside>
 <script>
 const video=document.querySelector('video'),panel=document.querySelector('aside'),statusText=document.querySelector('#state');
 const notice=document.querySelector('#notice'),msg=document.querySelector('#message'),play=document.querySelector('#play');
@@ -103,6 +103,10 @@ video.onpointerup=e=>{
 };
 document.onpointerdown=reveal;
 document.onvisibilitychange=()=>{if(!document.hidden){awake();if(!pc||pc.connectionState==='failed')connect();else if(video.paused)startPlay(pc,true)}};
+function endpoint(name){
+ const path=(location.pathname||'/').replace(/\/$/,'');
+ return path+'/'+name;
+}
 async function connect(){
  const run=++serial;
  clearTimeout(retry);clearTimeout(watch);
@@ -116,7 +120,7 @@ async function connect(){
    const pin=prompt("SJ-Multiview 접속번호 6자리");
    if(!pin){show("접속번호 입력을 눌러 연결하세요");return}
    try{
-     const result=await fetch("/pin",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pin})});
+     const result=await fetch(endpoint("pin"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pin})});
      if(!result.ok)throw Error();
      const token=(await result.json()).token;if(run!==serial)return;history.replaceState(null,"","#"+token);
    }catch{if(run===serial)show("접속번호 확인 · 5회 실패 시 1분 대기");return}
@@ -152,7 +156,7 @@ async function connect(){
      setTimeout(resolve,2500);
    });
    if(pc!==peer)return;
-   const res=await fetch('/offer',{method:'POST',headers:{'Authorization':'Bearer '+location.hash.slice(1),'Content-Type':'application/json'},body:JSON.stringify(peer.localDescription)});
+   const res=await fetch(endpoint('offer'),{method:'POST',headers:{'Authorization':'Bearer '+location.hash.slice(1),'Content-Type':'application/json'},body:JSON.stringify(peer.localDescription)});
    if(pc!==peer)return;
    if([401,403].includes(res.status)){pc=null;peer.close();show(res.status===401?'접속 링크가 만료되었습니다. 새 QR 또는 접속번호를 사용하세요.':'접속이 차단되었습니다. 송출 PC에서 확인하세요.');return}
    if(!res.ok)throw Error();

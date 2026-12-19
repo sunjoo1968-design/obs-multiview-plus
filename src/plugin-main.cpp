@@ -39,7 +39,7 @@
 #include <QStatusBar>
 
 OBS_DECLARE_MODULE()
-#include "wire.hpp"
+#include "outputs.hpp"
 MODULE_EXPORT const char *obs_module_version(void) { return MV_VERSION; }
 MODULE_EXPORT const char *obs_module_author(void) { return "SunjooAn"; }
 MODULE_EXPORT uint32_t sunjoo_obs_link_contract(void) { return 2; }
@@ -156,6 +156,7 @@ class MultiviewWindow final : public QMainWindow {
   public:
     MultiviewWindow() : QMainWindow(nullptr) {
         setWindowTitle(QString::fromUtf8(mv::WindowTitle));
+        setStyleSheet(mv::ui::menus());
         auto *identity = new QLabel(QString::fromUtf8(mv::Identity), this);
         identity->setObjectName("creatorVersionLabel");
         identity->setTextFormat(Qt::PlainText);
@@ -174,10 +175,12 @@ class MultiviewWindow final : public QMainWindow {
         setMenuWidget(menuPanel);
         menuPanel->setStyleSheet(R"(
             QWidget#sjMenu{background:#1d2028;}
-            #sjMenu QToolButton,#sjMenu QComboBox{background:#323744;color:#e9edf6;border:1px solid #444c5c;
+            #sjMenu QToolButton,#sjMenu QComboBox{background:#323744;color:#e9edf6;border:1px solid #505867;
                 border-radius:4px; padding:3px 4px; min-width:0px;}
             #sjMenu QToolButton:hover,#sjMenu QComboBox:hover{background:#414a5d;}
-            #sjMenu QToolButton:checked{background:#143e4a;border:1px solid #28bccc;color:#5de7f3;}
+            #sjMenu QToolButton:checked{background:#205bc8;border:1px solid #477fea;color:white;}
+            #sjMenu QToolButton#sjOutputs{background:#205bc8;border:1px solid #477fea;color:white;font-weight:600;}
+            #sjMenu QToolButton#sjOutputs:hover{background:#296add;}
             #sjMenu QToolButton:disabled{color:#949baa;}
         )");
         rows = new QBoxLayout(QBoxLayout::TopToBottom, menuPanel);
@@ -270,8 +273,11 @@ class MultiviewWindow final : public QMainWindow {
         summary->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         statusBar()->addWidget(summary, 1);
         view->addAction(fit);
-        auto *wire = new mv::Wireless(this, config);
-        view->addAction("무선 송출 · NDI / WebRTC", this, [wire]{wire->show();wire->raise();});
+        outputs=new mv::Outputs(this,config);
+        outButton=button(first,"sjOutputs","출력 관리",3);
+        connect(outButton->defaultAction(),&QAction::triggered,this,[this]{outputs->show();outputs->raise();});
+        view->addAction("출력 관리 · PD / NDI / WebRTC", this, [this]{outputs->show();outputs->raise();});
+        view->addAction("무선 송출 · NDI / WebRTC",this,[this]{outputs->openCamera();});
         fit->setText("화면 높이 맞춤");
         aspectLock = view->addAction("화면 비율 고정");
         pinned = view->addAction("항상 위에 표시");
@@ -399,6 +405,7 @@ class MultiviewWindow final : public QMainWindow {
         connect(this, &QWidget::customContextMenuRequested, this, [this, settings](QPoint pos) {
             QMenu menu(this);
             menu.addAction(settings);
+            menu.addAction("출력 관리",this,[this]{outputs->show();outputs->raise();});
             menu.addAction(fit);
             menu.addAction(aspectLock);
             menu.addAction(pinned);
@@ -547,6 +554,7 @@ class MultiviewWindow final : public QMainWindow {
         QMainWindow::closeEvent(event);
         if (!event->isAccepted())
             return;
+        outputs->onHidden();
         canvas->suspend();
         // Qt may recreate native child windows on reopen. Never reuse a swap
         // chain attached to a previous HWND. showEvent rebuilds from config.
@@ -656,16 +664,18 @@ class MultiviewWindow final : public QMainWindow {
         summary->setText(QString("%1 · %2 × %3").arg(c.portrait ? "9:16" : "16:9").arg(c.columns).arg(c.rows));
     }
     void arrangeMenu(int w) {
-        bool narrow = config.portrait || w < 850;
+        bool narrow = config.portrait || w < 970;
         rows->setDirection(narrow ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
         if (!narrow) {
-            rows->setStretch(0, 12);
+            rows->setStretch(0, 15);
             rows->setStretch(1, 16);
         } else {
             rows->setStretch(0, 1);
             rows->setStretch(1, 1);
         }
-        bool compactLabels = w < 375;
+        bool compactLabels = w < 440;
+        outButton->setText(compactLabels?"출력":"출력 관리");
+        outButton->setVisible(w>=295);
         setupButton->setText(compactLabels ? "설정" : "레이아웃 설정");
         clickButton->setText(compactLabels ? "전환" : "클릭 전환");
         heightButton->setText(w < 300 ? "높이" : "높이 맞춤");
@@ -678,7 +688,7 @@ class MultiviewWindow final : public QMainWindow {
         if (w >= 300 && meBox->itemText(0) == "기본")
             meBox->setItemText(0, "기존 레이아웃");
         const int line = std::max(29, fontMetrics().height() + 12);
-        for (auto *b : {clickButton, setupButton, presetButton, heightButton, fullButton})
+        for (auto *b : {clickButton, setupButton, outButton, presetButton, heightButton, fullButton})
             b->setFixedHeight(line);
         meBox->setFixedHeight(line);
         monitors->setFixedHeight(line);
@@ -865,6 +875,8 @@ class MultiviewWindow final : public QMainWindow {
     bool placing = false, pending = false, userResize = false, autoHidden = false;
     bool listening = false;
     mv::LayoutConfig config;
+    mv::Outputs *outputs=nullptr;
+    QToolButton *outButton=nullptr;
     Canvas *canvas = nullptr;
 
     QComboBox *monitors = nullptr;
@@ -874,6 +886,9 @@ class MultiviewWindow final : public QMainWindow {
 QPointer<MultiviewWindow> window;
 QPointer<QAction> menuAction;
 void frontendEvent(enum obs_frontend_event event, void *) {
+    if(event==OBS_FRONTEND_EVENT_FINISHED_LOADING&&!window&&mv::Outputs::hasRestore()){
+        window=new MultiviewWindow;
+    }
     if (event == OBS_FRONTEND_EVENT_EXIT) {
         if (window) {
             window->shutdown();

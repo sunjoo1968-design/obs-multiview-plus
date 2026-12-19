@@ -1,4 +1,4 @@
-"""SJ-Multiview 1.1.0 · SunjooAn. Private LAN media worker."""
+"""SJ-Multiview 1.2.0 · SunjooAn. Private LAN media worker."""
 import asyncio as aio
 import base64
 import ctypes as C
@@ -92,6 +92,7 @@ class Feed(MediaStreamTrack):
 class Studio:
     def __init__(self, cfg):
         self.cfg = cfg
+        self.io_lock = aio.Lock()
         self.w, self.h, self.fps = cfg['width'],cfg['height'],cfg['fps']
         self.offset = 64+self.w*self.h*4
         self.mem = mmap.mmap(-1,self.offset+65536*8,tagname=cfg['tag'])
@@ -116,6 +117,9 @@ class Studio:
                 if not cfg['web']:
                     raise RuntimeError('NDI 6 Runtime 확인 필요') from ex
                 self.error = 'NDI 6 Runtime 확인 필요'
+
+    def notify(self,**values):
+        report(id=self.cfg.get('id',''),tag=self.cfg['tag'],**values)
 
     def encode(self, pixels):
         frame = av.VideoFrame.from_ndarray(pixels,format='bgra').reformat(format='yuv420p')
@@ -181,7 +185,8 @@ class Studio:
                 self.codec = '대기'
                 await aio.sleep(.1)
                 continue
-            packets,samples = await aio.to_thread(self.produce,bool(active),self.n>0)
+            async with self.io_lock:
+                packets,samples = await aio.to_thread(self.produce,bool(active),self.n>0)
             for pkt in packets:
                 for p in active:
                     p['video'].push(pkt)
@@ -272,7 +277,7 @@ class Studio:
                     self.encoder = None
                     self.force_key = True
             tick += 1
-            report(status=f"{self.error} NDI {self.n}대 · WebRTC {len(clients)}대 · {self.codec} · 목표 {self.bitrate/1e6:g} Mbps", clients=clients)
+            self.notify(status=f"{self.error} NDI {self.n}대 · WebRTC {len(clients)}대 · {self.codec} · 목표 {self.bitrate/1e6:g} Mbps", clients=clients)
             await aio.sleep(1)
 
     async def run(self):
@@ -314,7 +319,136 @@ class Studio:
         self.mem.close()
 
 
+# SJ-Multiview v1.2.0 · SunjooAn
+import html
+import contextlib
+
+class Hub:
+    def __init__(self):
+        self.channels = {}
+        self.runner = None
+        self.address = None
+        self.directory = False
+
+    async def route(self, req):
+        path = req.match_info.get('path','').strip('/')
+        if not path:
+            if self.directory:
+                links = ''.join(f'<p><a href="/{k}/">{html.escape(s.cfg["name"])}</a></p>'
+                                for k,s in self.channels.items() if s.cfg['web'])
+                return web.Response(content_type='text/html',text='<meta charset=utf-8><title>SJ-Multiview</title>'
+                    '<body style="background:#161a22;color:white;font:24px sans-serif;padding:6%"><style>a{color:#87caff}</style>'
+                    'SJ-Multiview · SunjooAn v1.2.0'+links,headers={'Cache-Control':'no-store'})
+            raise web.HTTPFound('/camera/')
+        key,_,action=path.partition('/')
+        s=self.channels.get(key)
+        if not s or not s.cfg['web']:
+            raise web.HTTPNotFound()
+        if not action and req.method=='GET':
+            return web.FileResponse(Path(__file__).with_name('viewer.html'),headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
+        if req.method=='POST':
+            if action=='pin': return await s.authorize(req)
+            if action=='offer': return await s.offer(req)
+        raise web.HTTPNotFound()
+
+    async def close_web(self,s):
+        s.cfg['web']=False
+        for item in list(s.peers.values()):
+            await item['pc'].close()
+        s.peers.clear()
+        if self.runner and not any(c.cfg['web'] for c in self.channels.values()):
+            await self.runner.cleanup()
+            self.runner=self.address=None
+
+    async def enable_web(self,s):
+        cfg=s.cfg
+        addr=cfg['host'],cfg['port']
+        if self.runner and self.address!=addr:
+            raise ValueError('기존 채널과 같은 IP 및 포트를 선택하세요')
+        if not self.runner:
+            app=web.Application(client_max_size=65536)
+            app.router.add_route('*','/{path:.*}',self.route)
+            runner=web.AppRunner(app,access_log=None)
+            await runner.setup()
+            try:
+                await web.TCPSite(runner,*addr).start()
+            except Exception:
+                await runner.cleanup()
+                raise
+            self.runner,self.address=runner,addr
+        cfg['web']=True
+        s.token=secrets.token_urlsafe(24)
+        s.pin=f'{secrets.randbelow(1000000):06d}'
+        while any(t is not s and t.pin==s.pin for t in self.channels.values()):
+            s.pin=f'{secrets.randbelow(1000000):06d}'
+        link=f'http://{addr[0]}:{addr[1]}/{cfg["id"]}/#{s.token}'
+        buf=io.BytesIO()
+        qrcode.make(link).save(buf,format='PNG')
+        s.notify(link=link,pin=s.pin,qr=base64.b64encode(buf.getvalue()).decode())
+
+    async def remove(self,key):
+        s=self.channels.pop(key,None)
+        if not s:return
+        s.done.set()
+        await self.close_web(s)
+        await aio.gather(*s.jobs,return_exceptions=True)
+        if s.ndi:s.ndi.close()
+        s.mem.close()
+
+    async def change(self,msg):
+        key=msg['id']
+        if key not in ('pd','camera','ch3','ch4'):return
+        cmd=msg.get('cmd','start')
+        s=self.channels.get(key)
+        if cmd=='stop':
+            await self.remove(key)
+            return
+        if cmd=='block':
+            if s:s.blocked.add(msg['ip'])
+            return
+        self.directory=msg.get('directory',self.directory)
+        if cmd=='start':
+            await self.remove(key)
+            cfg=dict(msg,web=False,ndi='')
+            s=self.channels[key]=Studio(cfg)
+            s.jobs=[aio.create_task(s.pump()),aio.create_task(s.status())]
+            def failure(job):
+                if not job.cancelled() and job.exception() and self.channels.get(key) is s:
+                    s.notify(fault=str(job.exception()))
+                    aio.create_task(self.remove(key))
+            for task in s.jobs:task.add_done_callback(failure)
+        if not s:return
+        errors=[]
+        if msg['web'] and not s.cfg['web']:
+            try:await self.enable_web(s)
+            except Exception as e:errors.append('WebRTC '+str(e))
+        elif not msg['web'] and s.cfg['web']:
+            await self.close_web(s)
+        if msg['ndi'] and not s.ndi:
+            try:s.ndi=Ndi(msg['ndi'],s.w,s.h,s.fps)
+            except Exception:errors.append('NDI 6 Runtime / 이름 확인')
+        elif not msg['ndi'] and s.ndi:
+            async with s.io_lock:
+                s.n=0
+                s.ndi.close()
+                s.ndi=None
+        s.error=' · '.join(errors)
+        s.notify(web=s.cfg['web'],ndi=bool(s.ndi),status=s.error or '송출 준비 완료')
+
+    async def run(self):
+        while True:
+            line=await aio.to_thread(sys.stdin.buffer.readline)
+            if not line or line.strip()==b'stop':break
+            msg=json.loads(line)
+            try:await self.change(msg)
+            except Exception as e:report(id=msg['id'],fault=str(e))
+        for key in list(self.channels):await self.remove(key)
+
+
 if __name__=='__main__':
+    if '--hub' in sys.argv:
+        aio.run(Hub().run())
+        sys.exit(0)
     aio.run(Studio(json.loads(sys.stdin.buffer.readline())).run())
 
 

@@ -404,12 +404,17 @@ void VideoTile::refresh(BusState *shared)
         title = QStringLiteral("프리뷰");
         if (obs_frontend_preview_program_mode_active())
             next = obs_frontend_get_current_preview_scene();
-        else
+        else if(!offscreen_ || !strictPreview_)
             program = true;
         break;
     case TileKind::Scene:
     case TileKind::Source:
         next = obs_get_source_by_uuid(config_.uuid.toUtf8().constData());
+        if(offscreen_&&!next&&!config_.binding.isEmpty()){
+            next=obs_get_source_by_name(config_.binding.toUtf8().constData());
+            if(next&&config_.kind==TileKind::Scene&&!obs_scene_from_source(next)){obs_source_release(next);next=nullptr;}
+        }
+        if(offscreen_&&next)config_.binding=QString::fromUtf8(obs_source_get_name(next));
         if (next && obs_source_removed(next)) {
             obs_source_release(next);
             next = nullptr;
@@ -419,6 +424,7 @@ void VideoTile::refresh(BusState *shared)
     case TileKind::Stats: title = QStringLiteral("OBS 통계"); break;
     case TileKind::Clock: title = QStringLiteral("시계"); break;
     case TileKind::Resources: title = QStringLiteral("CPU / GPU (OBS)"); break;
+    case TileKind::Tree: case TileKind::Sources: break;
     case TileKind::Empty: title = QStringLiteral("빈칸"); break;
     }
     bool red = config_.kind == TileKind::Program;

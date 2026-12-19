@@ -16,6 +16,8 @@ QString kindName(TileKind kind)
     case TileKind::Empty: return "empty";
     case TileKind::Clock: return "clock";
     case TileKind::Resources: return "resources";
+    case TileKind::Tree: return "tree";
+    case TileKind::Sources: return "sources";
     }
     return {};
 }
@@ -140,7 +142,7 @@ QJsonObject toJson(const LayoutConfig &c)
 {
     QJsonArray tiles;
     for (const auto &t : c.tiles)
-        tiles.append(QJsonObject{{"kind", kindName(t.kind)}, {"uuid", t.uuid}, {"label", t.label}, {"tallyUuid", t.tallyUuid},
+        tiles.append(QJsonObject{{"kind", kindName(t.kind)}, {"uuid", t.uuid}, {"binding",t.binding}, {"label", t.label}, {"tallyUuid", t.tallyUuid},
                                  {"x", t.x}, {"y", t.y}, {"w", t.w}, {"h", t.h}});
     return {{"version", 2}, {"portrait", c.portrait}, {"showNames", c.showNames},
             {"clickSwitch", c.clickSwitch}, {"doubleClickTransition", c.doubleClickTransition},
@@ -166,10 +168,10 @@ bool fromJson(const QJsonObject &o, LayoutConfig &config, QString *error)
         if (!t["kind"].isString() || !t["uuid"].isString() || !t["label"].isString())
             return fail(QStringLiteral("칸 종류, UUID, 이름은 문자열이어야 합니다."));
         bool found = false;
-        for (auto kind : {TileKind::Program, TileKind::Preview, TileKind::Scene, TileKind::Source, TileKind::Stats, TileKind::Empty, TileKind::Clock, TileKind::Resources})
+        for (auto kind : {TileKind::Program, TileKind::Preview, TileKind::Scene, TileKind::Source, TileKind::Stats, TileKind::Empty, TileKind::Clock, TileKind::Resources, TileKind::Tree, TileKind::Sources})
             if (kindName(kind) == t["kind"].toString()) { tile.kind = kind; found = true; break; }
         if (!found) return fail(QStringLiteral("알 수 없는 칸 종류입니다."));
-        tile.uuid = t["uuid"].toString(); tile.label = t["label"].toString();
+        tile.uuid = t["uuid"].toString(); tile.binding=t["binding"].toString(); tile.label = t["label"].toString();
         if ((version == 2 || t.contains("tallyUuid")) && !t["tallyUuid"].isString())
             return fail(QStringLiteral("탈리 기준 UUID는 문자열이어야 합니다."));
         tile.tallyUuid = t["tallyUuid"].toString();

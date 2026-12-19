@@ -1,4 +1,4 @@
-# SJ-Multiview 1.1.0 · SunjooAn · OBS 33
+# SJ-Multiview 1.2.0 · SunjooAn · OBS 33
 param([Parameter(Mandatory)][string]$Destination,
       [string]$Runtime=(Join-Path $PSScriptRoot '../.local/wire-runtime'))
 $ErrorActionPreference='Stop'
