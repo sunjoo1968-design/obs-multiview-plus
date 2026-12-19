@@ -39,6 +39,7 @@
 #include <QStatusBar>
 
 OBS_DECLARE_MODULE()
+#include "wire.hpp"
 MODULE_EXPORT const char *obs_module_version(void) { return MV_VERSION; }
 MODULE_EXPORT const char *obs_module_author(void) { return "SunjooAn"; }
 MODULE_EXPORT uint32_t sunjoo_obs_link_contract(void) { return 2; }
@@ -269,6 +270,8 @@ class MultiviewWindow final : public QMainWindow {
         summary->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         statusBar()->addWidget(summary, 1);
         view->addAction(fit);
+        auto *wire = new mv::Wireless(this, config);
+        view->addAction("무선 송출 · NDI / WebRTC", this, [wire]{wire->show();wire->raise();});
         fit->setText("화면 높이 맞춤");
         aspectLock = view->addAction("화면 비율 고정");
         pinned = view->addAction("항상 위에 표시");

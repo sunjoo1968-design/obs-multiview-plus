@@ -16,6 +16,8 @@ class QTimer;
 namespace mv {
 class ResourceMonitor;
 class VideoTile final : public QWidget {
+    friend class Wireless;
+    bool offscreen_ = false;
 public:
     VideoTile(const TileConfig &config, bool showNames, QWidget *parent = nullptr);
     ~VideoTile() override;

@@ -1,3 +1,5 @@
+#include <QCheckBox>
+#include <QPushButton>
 // Test-only module. Never install or distribute with the production plugin.
 #include <obs-module.h>
 #include <obs-frontend-api.h>
@@ -415,6 +417,37 @@ void startLegacyChecks()
     record("docks_action", docks && docks->actions().contains(launchAction));
     if (!launchAction) { finish(); return; }
     launchAction->trigger();
+    if (qEnvironmentVariableIsSet("MV_WIRE_QA")) {
+        QTimer::singleShot(1000,qApp,[]{
+            auto *w=findWindow(QString::fromUtf8(mv::WindowTitle));
+            if(!w){record("show",false);finish();return;}
+            for(auto *act:w->findChildren<QAction*>())
+                if(act->text().contains("WebRTC")) act->trigger();
+            auto *d=qobject_cast<QDialog*>(findWindow(QStringLiteral("SJ-Multiview · 무선 송출")));
+            if(!d){record("wire window",false);finish();return;}
+            for(auto *c:d->findChildren<QCheckBox*>()) c->setChecked(c->text()=="WebRTC"||c->text()=="이름");
+            for(auto *b:d->findChildren<QComboBox*>())
+                if(!b->currentData().isValid() && b->currentText()!="30"){b->clear();b->addItem("127.0.0.1");}
+            for(auto *b:d->findChildren<QPushButton*>())
+                if(b->text().contains("다시 적용")) b->click();
+            QTimer::singleShot(6500,qApp,[w,d]{
+                QFile diag(output+"/ui.txt");diag.open(QIODevice::WriteOnly);
+                for(auto *l:d->findChildren<QLabel*>()) if(!l->text().contains("접속번호")) diag.write(l->text().toUtf8()+" | ");
+                for(auto *c:d->findChildren<QCheckBox*>()) if(c->isChecked()) diag.write(c->text().toUtf8());
+                for(auto *l:d->findChildren<QLabel*>())if(l->text().contains("접속번호")){
+                    QFile f(output+"/pin");
+                    if(f.open(QIODevice::WriteOnly)) f.write(l->text().right(6).toLatin1());
+                }
+                w->close();
+                QTimer::singleShot(14500,qApp,[]{
+                    record("frames after dock close",QFile::exists(output+"/received"));
+                    finish();
+                });
+            });
+        });
+        return;
+    }
+
     QTimer::singleShot(2000, qApp, editSettings);
 }
 void start()
@@ -452,3 +485,5 @@ void obs_module_post_load(void)
     });
 }
 void obs_module_unload(void) { obs_frontend_remove_event_callback(eventCallback, nullptr); }
+
+

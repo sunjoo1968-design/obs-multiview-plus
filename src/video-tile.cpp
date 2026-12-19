@@ -384,11 +384,11 @@ void VideoTile::frontendEvent(obs_frontend_event event, void *data)
 
 void VideoTile::refresh(BusState *shared)
 {
-    if (window()->isMinimized()) {
+    if (!offscreen_ && window()->isMinimized()) {
         if (display_ && obs_display_enabled(display_)) obs_display_set_enabled(display_, false);
         return;
     }
-    if (suspended_ || !isVisible())
+    if (suspended_ || (!offscreen_ && !isVisible()))
         return;
     const bool stats = config_.kind == TileKind::Stats;
     const bool empty = config_.kind == TileKind::Empty;
@@ -466,7 +466,7 @@ void VideoTile::refresh(BusState *shared)
     if (!sourceChanged && next) obs_source_release(next);
     const bool video = isVideo(config_.kind) && (program || next);
     surface_->setVisible(video);
-    if (video && (!display_ || !obs_display_enabled(display_)))
+    if (!offscreen_ && video && (!display_ || !obs_display_enabled(display_)))
         createDisplay();
     message_->setVisible(!video);
     if (!video) {

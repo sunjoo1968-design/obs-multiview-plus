@@ -1,11 +1,11 @@
-> SJ-Multiview 1.0.0 · SunjooAn · OBS 33 Windows x64
+> SJ-Multiview 1.1.0 · SunjooAn · OBS 33 Windows x64
 > 설치 위치는 plugins/sj-multiview/sj-multiview.dll 입니다. 이전 obs-multiview-plus 폴더와 중복 설치하지 마세요. 배포 ZIP의 Install-SJ33.ps1로 이전합니다. 아래 과거 배포 경로보다 이 안내를 우선합니다.
 
 # SJ-Multiview
 
 모니터가 분리되면 남은 화면에서 사용할 수 있고 같은 화면이 다시 연결되면 기존 위치로 돌아갑니다. 모니터 메뉴에서 다른 화면을 직접 선택하면 새 선택을 우선합니다. 배율 및 화면 비율 변경 시 타일 크기와 영상 영역을 다시 계산합니다.
 
-## 창 및 메뉴 · SunjooAn · v1.0.0
+## 창 및 메뉴 · SunjooAn · v1.1.0
 
 OBS 33의 **독 → SJ-Multiview**에서 엽니다. 처음에는 모니터 오른쪽에서 작업 표시줄을 제외한 화면 높이에 맞춥니다. 영상은 저장한 레이아웃의 9:16 또는 16:9 비율을 사용하며 가로 공간이 부족하면 화면 안에 맞게 축소합니다.
 
@@ -15,7 +15,7 @@ OBS 33의 **독 → SJ-Multiview**에서 엽니다. 처음에는 모니터 오�
 - 하단의 **접기 / 메뉴** 버튼 또는 **Ctrl+M**으로 직접 숨기고 펼칩니다. **보기 → 메뉴 자동 숨김**은 마우스를 메뉴에서 떼면 2.5초 뒤 접고, 창 안쪽 위 가장자리로 옮기면 펼칩니다. 직접 접은 경우에는 하단 버튼 또는 단축키로 펼치세요.
 - **보기 → 항상 위에 표시**를 켜면 다른 창 위에 유지합니다. 모니터·위치·영상 크기·보기 옵션은 로컬 window.ini에 저장되며 레이아웃 프리셋에는 포함되지 않습니다. ME 클릭 전환은 안전을 위해 다시 열 때 잠깁니다.
 
-## ME 멀티뷰 연동 · SunjooAn · SJ-Controller 1.2.0 / SJ-Multiview 1.0.0
+## ME 멀티뷰 연동 · SunjooAn · SJ-Controller 1.2.0 / SJ-Multiview 1.1.0
 
 OBS 33에서 두 플러그인을 설치하고 SJ-Multiview 왼쪽에서 ME를 선택합니다. 기존 레이아웃은 그대로 보존됩니다. 카메라 순서와 별칭은 컨트롤러에서 가져오며 ME2 이후는 입력 원본을 표시합니다. ●는 ME 선택, 빨강은 실제 프로그램, 초록은 프리뷰입니다. 같은 입력이 다른 ME를 통해 송출되면 선택과 송출 표시가 다를 수 있습니다.
 
@@ -24,7 +24,7 @@ OBS 33에서 두 플러그인을 설치하고 SJ-Multiview 왼쪽에서 ME를 �
 선택 사항인 SJ-Tally 브리지가 있으면 프로그램과 프리뷰의 소스 이름을 비교합니다. ⚠는 입력 경고 또는 탈리 차이입니다. 차이가 있는 번호는 하단에 표시됩니다. 전환 중에는 일시적으로 차이가 날 수 있습니다. 미연결이면 브리지 없이 사용 가능합니다. 물리 램프와 네트워크 수신 여부는 별도로 확인하세요.
 
 
-SunjooAn · v1.0.0 · OBS 33 전용 · Windows x64
+SunjooAn · v1.1.0 · OBS 33 전용 · Windows x64
 
 독을 다시 열 때 저장한 레이아웃으로 영상 타일과 표시 장치를 새로 만듭니다. 레이아웃을 다시 저장하지 않아도 됩니다.
 
@@ -145,3 +145,19 @@ GPL-2.0-or-later. `LICENSE` 참조.
 참고한 공식 구현: [OBS Multiview](https://github.com/obsproject/obs-studio/blob/32.2.2/frontend/components/Multiview.cpp),
 [OBS Projector](https://github.com/obsproject/obs-studio/blob/32.2.2/frontend/widgets/OBSProjector.cpp),
 [Frontend API](https://github.com/obsproject/obs-studio/blob/32.2.2/frontend/api/obs-frontend-api.h).
+
+## 무선 송출 · SunjooAn v1.1.0
+
+OBS 33 Windows x64에서 보기 → 무선 송출 · NDI / WebRTC를 엽니다. OBS 시작 시 두 출력은 꺼져 있습니다. 방송 전에 송출 내용을 확인하세요.
+
+1. 현재 레이아웃을 복사하거나 기존 JSON 프리셋을 송출 전용으로 열고 해상도, FPS, 이름, PGM/PVW 표시를 지정합니다. 현재 화면 복사는 시작 시점 기준입니다. 로컬 배치가 바뀌면 다시 적용하세요.
+2. NDI는 별도로 설치된 NDI 6 Runtime x64가 필요합니다. 송출 이름으로 수신기에서 검색합니다. 일반 NDI는 신뢰하는 별도 제작망에서만 사용하세요. 웹 인증과 차단은 NDI에 적용되지 않습니다.
+3. WebRTC는 PC의 내부 IPv4와 포트를 선택합니다. 같은 망에서 QR 또는 링크로 접속하거나 주소와 6자리 접속번호를 입력합니다. 동시 접속은 최대 8대입니다. 정지 또는 다시 적용하면 링크와 번호가 변경되고 IP 차단이 초기화됩니다. QR과 접속 링크를 외부에 공유하지 마세요.
+4. 신호 교환은 HTTP이고 영상 전송은 WebRTC입니다. 신뢰하는 내부망 전용이며 인터넷 포트 개방은 하지 마세요. Windows 사설 네트워크에서 선택한 TCP 포트와 WebRTC용 UDP 통신이 가능해야 합니다. AP 단말 격리 시 수신이 제한됩니다.
+5. 브라우저에서 두 번 터치해 해당 칸을 확대하거나 전체로 돌아옵니다. 지원 브라우저에서 전체 화면과 절전 방지를 요청합니다. 일반 HTTP에서는 화면 켜짐 유지가 제한되므로 태블릿의 자동 잠금 설정도 확인하세요.
+6. 음성은 OBS 믹스 1을 스테레오로 전송하며 기본은 꺼짐입니다. 수신 화면에서 소리를 켜세요. 자동 화질은 WebRTC 수신기 손실률에 따라 공통 목표 비트레이트를 조정합니다. 하드웨어 H.264를 먼저 시도하고 불가하면 소프트웨어 인코딩을 시도합니다.
+7. 독이나 설정창을 닫아도 출력은 유지됩니다. 보기 메뉴에서 정지하거나 OBS를 종료하세요. 웹 연결이 끊기면 브라우저가 재접속합니다. 송출 재시작 후에는 새 QR을 사용하세요.
+
+설치 시 plugins/sj-multiview 전체를 복사합니다. data/wire가 포함되어야 합니다. NDI Runtime은 패키지에 포함하지 않습니다. 내장 Python과 라이브러리별 라이선스는 data/wire/LICENSE.txt와 Lib/site-packages의 각 배포 메타데이터를 확인하세요.
+
+

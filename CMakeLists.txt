@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(obs-multiview-plus VERSION 1.0.0 LANGUAGES CXX)
+project(obs-multiview-plus VERSION 1.1.0 LANGUAGES CXX)
 
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "Windows x64 is required")
@@ -16,7 +16,7 @@ if(NOT SJ_OBS_VERSION)
   message(FATAL_ERROR "SJ series requires OBS 33 headers")
 endif()
 list(PREPEND CMAKE_PREFIX_PATH "${CMAKE_SOURCE_DIR}/.deps/qt6")
-find_package(Qt6 6.11 REQUIRED COMPONENTS Widgets)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Widgets Network)
 
 set(OBS_RELEASE_CANDIDATE 0)
 set(OBS_BETA 0)
@@ -52,7 +52,7 @@ add_library(obs-multiview-plus MODULE
   src/layout-preview.cpp src/layout-preview.hpp
   src/settings-dialog.cpp src/settings-dialog.hpp src/video-tile.cpp src/video-tile.hpp
   src/resource-monitor.cpp src/resource-monitor.hpp)
-target_link_libraries(obs-multiview-plus PRIVATE obs-sdk Qt6::Widgets pdh)
+target_link_libraries(obs-multiview-plus PRIVATE obs-sdk Qt6::Widgets Qt6::Network pdh)
 target_compile_definitions(obs-multiview-plus PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(obs-multiview-plus PRIVATE /W4 /utf-8 /permissive-)
 set_target_properties(obs-multiview-plus PROPERTIES PREFIX "")

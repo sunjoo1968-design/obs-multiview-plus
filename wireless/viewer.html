@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SJ-Multiview · SunjooAn v1.1.0</title>
+<style>
+body{margin:0;background:black;color:white;font:14px system-ui;overflow:hidden}
+video{position:fixed;transform-origin:0 0;touch-action:manipulation}
+aside{position:fixed;bottom:0;background:#10141cee;padding:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;transition:opacity .2s}
+button{background:#2b415b;color:white;border:0;border-radius:6px;padding:10px}
+small{color:#b5c0d5}
+#notice{position:fixed;inset:0;background:#0c121bdd;display:grid;place-content:center;text-align:center;padding:16px;gap:14px;z-index:2}
+#notice[hidden]{display:none}
+#play{background:#225bd0;font-weight:bold;font-size:18px;padding:14px}
+#notice div{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}
+</style>
+<video playsinline webkit-playsinline autoplay muted></video>
+<section id="notice" role="status">
+<small>SJ-Multiview · SunjooAn v1.1.0</small>
+<strong id="message">영상 연결 준비 중</strong>
+<button id="play" hidden>화면을 눌러 재생</button>
+<div><button id="again">다시 연결</button><button id="pin">접속번호 입력</button></div>
+</section>
+<aside><span id="state">연결 중</span><button id="full">전체 화면</button><button id="sound">소리 켜기</button>
+<button id="reset">전체 보기</button><small>SunjooAn · v1.1.0</small></aside>
+<script>
+const video=document.querySelector('video'),panel=document.querySelector('aside'),statusText=document.querySelector('#state');
+const notice=document.querySelector('#notice'),msg=document.querySelector('#message'),play=document.querySelector('#play');
+let pc,info,focusCell,attempt=0,hide,retry,lock,watch,frameId,started=false,blocked=false,serial=0;
+video.muted=true;video.defaultMuted=true;video.playsInline=true;
+function show(text,manual=false){
+ notice.hidden=false;msg.textContent=text;play.hidden=!manual;
+}
+function firstFrame(peer){
+ if(peer!==pc||video.paused||!video.videoWidth||video.readyState<2)return;
+ started=true;blocked=false;notice.hidden=true;clearTimeout(watch);
+ statusText.textContent='수신 중';attempt=0;layout();reveal();awake();
+}
+function waitFrame(peer){
+ clearTimeout(watch);
+ if(frameId!=null)video.cancelVideoFrameCallback?.(frameId);
+ const stream=video.srcObject;
+ if(video.requestVideoFrameCallback)frameId=video.requestVideoFrameCallback(()=>{
+    if(peer===pc&&stream===video.srcObject)firstFrame(peer);
+ });
+ watch=setTimeout(()=>{
+    if(peer!==pc||started||blocked)return;
+    if(!video.requestVideoFrameCallback&&video.currentTime>0)firstFrame(peer);
+    if(!started)show(video.paused?'자동 재생이 중지되었습니다':'첫 영상이 도착하지 않았습니다. 계속되면 다시 연결하세요.',true);
+ },7000);
+}
+function startPlay(peer,manual=false){
+ if(!peer||peer!==pc||!video.srcObject?.getVideoTracks().length)return;
+ if(blocked&&!manual)return;
+ blocked=false;
+ if(manual){video.muted=true;show('영상 재생 중…',true)}
+ waitFrame(peer);
+ video.play().catch(err=>{
+   if(peer!==pc||started)return;
+   blocked=true;
+   show(err.name==='NotAllowedError'?'브라우저에서 자동 재생을 제한했습니다':'영상 재생을 시작할 수 없습니다. 다시 시도하세요.',true);
+ });
+}
+play.onclick=()=>startPlay(pc,true);
+video.onplaying=()=>{if(pc&&!video.requestVideoFrameCallback)firstFrame(pc)};
+video.onloadeddata=()=>{if(pc&&!video.requestVideoFrameCallback)firstFrame(pc)};
+video.onpause=()=>{if(pc&&started&&video.paused){started=false;blocked=true;show('재생이 일시 정지되었습니다',true)}};
+video.onerror=()=>{if(pc){started=false;show('영상 재생 오류 · 다시 연결하세요',true)}};
+document.querySelector('#again').onclick=()=>connect();
+document.querySelector('#pin').onclick=()=>{history.replaceState(null,'',location.pathname);connect()};
+window.onhashchange=()=>connect();
+function reveal(){
+ panel.style.pointerEvents="auto";panel.style.opacity=1;clearTimeout(hide);
+ hide=setTimeout(()=>{if(started&&!video.paused){panel.style.opacity=0;panel.style.pointerEvents='none'}},4000);
+}
+function layout(){
+ if(!info)return;
+ const [x,y,w,h]=focusCell||[0,0,info.width,info.height];
+ const s=Math.min(innerWidth/w,innerHeight/h);
+ Object.assign(video.style,{width:info.width*s+'px',height:info.height*s+'px',
+ left:((innerWidth-w*s)/2-x*s)+'px',top:((innerHeight-h*s)/2-y*s)+'px',
+ clipPath:'inset('+[y,info.width-x-w,info.height-y-h,x].map(v=>v*s+'px').join(' ')+')'});
+}
+window.onresize=layout;
+document.querySelector('#reset').onclick=()=>{focusCell=null;layout()};
+document.querySelector('#sound').onclick=async e=>{
+ video.muted=!video.muted;try{await video.play()}catch{video.muted=true;startPlay(pc,true)}e.target.textContent=video.muted?'소리 켜기':'음소거';
+};
+async function awake(){
+ try{if(!lock||lock.released)lock=await navigator.wakeLock.request('screen')}catch{}
+}
+document.querySelector('#full').onclick=async()=>{
+ awake();
+ try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}
+ catch{video.webkitEnterFullscreen?.()}
+};
+let last=0;
+video.onpointerup=e=>{
+ const now=performance.now();
+ if(info && last && now-last<360){
+   const r=video.getBoundingClientRect(),x=(e.clientX-r.left)*info.width/r.width,y=(e.clientY-r.top)*info.height/r.height;
+   focusCell=focusCell?null:info.cells.find(([l,t,w,h])=>x>=l&&y>=t&&x<l+w&&y<t+h);
+   layout();last=0;
+ }else last=now;
+};
+document.onpointerdown=reveal;
+document.onvisibilitychange=()=>{if(!document.hidden){awake();if(!pc||pc.connectionState==='failed')connect();else if(video.paused)startPlay(pc,true)}};
+async function connect(){
+ const run=++serial;
+ clearTimeout(retry);clearTimeout(watch);
+ const old=pc;pc=null;old?.close();started=false;blocked=false;
+ video.srcObject=null;video.muted=true;document.querySelector('#sound').textContent='소리 켜기';
+ show('연결 중…');
+ if(!window.RTCPeerConnection){show('이 브라우저에서 WebRTC를 사용할 수 없습니다. Chrome에서 열어 주세요.');return}
+ const key=location.hash.slice(1).trim();
+ if(key&&!/^[A-Za-z0-9_-]{32}$/.test(key)){show('QR 주소가 잘렸습니다. 접속번호를 입력하세요.');return}
+ if(!location.hash){
+   const pin=prompt("SJ-Multiview 접속번호 6자리");
+   if(!pin){show("접속번호 입력을 눌러 연결하세요");return}
+   try{
+     const result=await fetch("/pin",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pin})});
+     if(!result.ok)throw Error();
+     const token=(await result.json()).token;if(run!==serial)return;history.replaceState(null,"","#"+token);
+   }catch{if(run===serial)show("접속번호 확인 · 5회 실패 시 1분 대기");return}
+ }
+ let peer;try{peer=pc=new RTCPeerConnection({iceServers:[]})}catch{show("WebRTC 연결을 열 수 없습니다. Chrome에서 열어 주세요.");return}
+ statusText.textContent='연결 중';reveal();
+ const stream=new MediaStream();
+ peer.ontrack=e=>{
+   if(peer!==pc)return;
+   stream.addTrack(e.track);
+   if(e.track.kind!=='video')return;
+   video.srcObject=stream;
+   show('첫 영상 대기 중…',true);
+   startPlay(peer);
+ };
+ function reconnect(){
+   if(peer!==pc)return;
+   pc=null;peer.close();started=false;show('재연결 중…');statusText.textContent='재연결 중';reveal();
+   retry=setTimeout(connect,Math.min(8000,800*2**attempt++));
+ }
+ peer.onconnectionstatechange=()=>{
+   if(pc!==peer)return;
+   if(peer.connectionState==='connected'){if(!started&&!blocked){show('첫 영상 대기 중…',true);waitFrame(peer)}}
+   if(peer.connectionState==='failed')reconnect();
+   if(peer.connectionState==='disconnected')setTimeout(()=>{if(peer.connectionState==='disconnected')reconnect()},2500);
+ };
+ setTimeout(()=>{if(peer.connectionState!=='connected')reconnect()},15000);
+ try{
+   for(const kind of ['video','audio'])peer.addTransceiver(kind,{direction:'recvonly'});
+   await peer.setLocalDescription(await peer.createOffer());
+   if(peer.iceGatheringState!=='complete')await new Promise(resolve=>{
+     peer.onicegatheringstatechange=()=>{if(peer.iceGatheringState==='complete')resolve()};
+     setTimeout(resolve,2500);
+   });
+   if(pc!==peer)return;
+   const res=await fetch('/offer',{method:'POST',headers:{'Authorization':'Bearer '+location.hash.slice(1),'Content-Type':'application/json'},body:JSON.stringify(peer.localDescription)});
+   if(pc!==peer)return;
+   if([401,403].includes(res.status)){pc=null;peer.close();show(res.status===401?'접속 링크가 만료되었습니다. 새 QR 또는 접속번호를 사용하세요.':'접속이 차단되었습니다. 송출 PC에서 확인하세요.');return}
+   if(!res.ok)throw Error();
+   const answer=await res.json();if(peer!==pc)return;info=answer;focusCell=null;layout();await peer.setRemoteDescription(answer);
+ }catch{reconnect()}
+}
+connect();
+</script></html>
+
