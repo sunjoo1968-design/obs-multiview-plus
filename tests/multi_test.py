@@ -1,4 +1,4 @@
-# SunjooAn · SJ-Multiview v1.2.0 · loopback synthetic test
+# SunjooAn · SJ-Multiview v1.2.1 · loopback synthetic test
 import asyncio as a, sys, json, mmap, uuid, struct
 from aiohttp import ClientSession
 from aiortc import RTCPeerConnection,RTCConfiguration,RTCSessionDescription

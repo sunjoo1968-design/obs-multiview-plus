@@ -277,7 +277,6 @@ class MultiviewWindow final : public QMainWindow {
         outButton=button(first,"sjOutputs","출력 관리",3);
         connect(outButton->defaultAction(),&QAction::triggered,this,[this]{outputs->show();outputs->raise();});
         view->addAction("출력 관리 · PD / NDI / WebRTC", this, [this]{outputs->show();outputs->raise();});
-        view->addAction("무선 송출 · NDI / WebRTC",this,[this]{outputs->openCamera();});
         fit->setText("화면 높이 맞춤");
         aspectLock = view->addAction("화면 비율 고정");
         pinned = view->addAction("항상 위에 표시");

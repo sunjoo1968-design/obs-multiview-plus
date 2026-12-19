@@ -1,4 +1,4 @@
-"""SJ-Multiview 1.2.0 · SunjooAn. Private LAN media worker."""
+"""SJ-Multiview 1.2.1 · SunjooAn. Private LAN media worker."""
 import asyncio as aio
 import base64
 import ctypes as C
@@ -319,7 +319,7 @@ class Studio:
         self.mem.close()
 
 
-# SJ-Multiview v1.2.0 · SunjooAn
+# SJ-Multiview v1.2.1 · SunjooAn
 import html
 import contextlib
 
@@ -338,7 +338,7 @@ class Hub:
                                 for k,s in self.channels.items() if s.cfg['web'])
                 return web.Response(content_type='text/html',text='<meta charset=utf-8><title>SJ-Multiview</title>'
                     '<body style="background:#161a22;color:white;font:24px sans-serif;padding:6%"><style>a{color:#87caff}</style>'
-                    'SJ-Multiview · SunjooAn v1.2.0'+links,headers={'Cache-Control':'no-store'})
+                    'SJ-Multiview · SunjooAn v1.2.1'+links,headers={'Cache-Control':'no-store'})
             raise web.HTTPFound('/camera/')
         key,_,action=path.partition('/')
         s=self.channels.get(key)

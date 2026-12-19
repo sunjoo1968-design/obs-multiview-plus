@@ -283,7 +283,6 @@ public:
         connect(&heartbeat,&QTimer::timeout,this,[this]{for(int i=0;i<4;i++)updateRow(i);});
         heartbeat.start(750);visibleRows();restoreDoc(readFile(path()),false);
     }
-    void openCamera(){if(!enabled[1]){show();return;}channel[1]->tabs->setCurrentIndex(1);channel[1]->show();channel[1]->raise();}
     void onHidden(){
         for(auto *c:channel)if(c->running){
             if(!c->keep[0]->isChecked()){c->activeWire=false;c->detach();}

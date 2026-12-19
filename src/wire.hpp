@@ -461,7 +461,7 @@ class Wireless final : public QDialog {
 
 public:
     Wireless(QWidget *parent,LayoutConfig &config):QDialog(parent),local(config){
-        setWindowTitle("SJ-Multiview · 무선 송출");
+        setWindowTitle("SJ-Multiview · 채널 설정");
         auto *outer=new QVBoxLayout(this);
         ui::decorate(this,outer,"채널 설정");
         ui::fit(this,585,652);
