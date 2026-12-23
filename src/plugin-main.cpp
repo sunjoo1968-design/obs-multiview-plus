@@ -152,6 +152,14 @@ class Canvas final : public QWidget {
     QVector<mv::VideoTile *> tiles;
 };
 
+QString windowPrefsPath() {
+    return QFileInfo(settingsPath()).dir().filePath("window.ini");
+}
+QString monitorId(QScreen *screen) {
+    if (!screen || screen->serialNumber().trimmed().isEmpty()) return {};
+    return screen->manufacturer() + "/" + screen->model() + "/" + screen->serialNumber();
+}
+
 class MultiviewWindow final : public QMainWindow {
   public:
     MultiviewWindow() : QMainWindow(nullptr) {
@@ -282,11 +290,20 @@ class MultiviewWindow final : public QMainWindow {
         pinned = view->addAction("항상 위에 표시");
         automatic = view->addAction("메뉴 자동 숨김");
         manual = view->addAction("메뉴 숨기기");
+        restoreAction = view->addAction("OBS 시작 시 마지막 창 상태 복원");
+        restoreAction->setObjectName("sjRestoreWindow");
+        restoreAction->setCheckable(true);
         for (auto *a : {aspectLock, pinned, automatic, manual})
             a->setCheckable(true);
         manual->setShortcut(QKeySequence("Ctrl+M"));
         addAction(manual);
         QSettings prefs(prefPath(), QSettings::IniFormat);
+        restoreAction->setChecked(prefs.value("restoreWindow", true).toBool());
+        connect(restoreAction, &QAction::toggled, this, [this](bool on) {
+            QSettings prefs(prefPath(), QSettings::IniFormat);
+            prefs.setValue("restoreWindow", on);
+            if (!on) prefs.setValue("windowOpen", false);
+        });
         fit->setChecked(prefs.value("fitHeight", true).toBool());
         aspectLock->setChecked(prefs.value("aspect", true).toBool());
         pinned->setChecked(prefs.value("top", false).toBool());
@@ -295,6 +312,11 @@ class MultiviewWindow final : public QMainWindow {
         savedSize = prefs.value("canvas").toSize();
         anchor = prefs.value("offset", QPoint(-1, 0)).toPoint();
         savedMonitor = prefs.value("screen").toString();
+        savedId = prefs.value("screenId").toString();
+        if (!savedId.isEmpty()) {
+            for (auto *s : QGuiApplication::screens())
+                if (monitorId(s) == savedId) { savedMonitor = s->name(); break; }
+        }
         if (prefs.value("portrait", config.portrait).toBool() != config.portrait)
             savedSize = {};
         refreshMonitors();
@@ -348,6 +370,7 @@ class MultiviewWindow final : public QMainWindow {
                 return;
             anchor = QPoint(-1, 0);
             disconnected.clear();
+            pendingMode.clear();
             savedMonitor = screens[i]->name();
             if (isFullScreen())
                 leaveFullscreen();
@@ -357,30 +380,36 @@ class MultiviewWindow final : public QMainWindow {
             schedulePlacement();
             savePrefs();
         });
-        if (!savedMonitor.isEmpty() && monitors->findData(savedMonitor)<0) {
+        const int preferred = monitors->findData(savedMonitor);
+        if (!savedMonitor.isEmpty() && !matches(QGuiApplication::screens().value(preferred), savedMonitor)) {
             disconnected=savedMonitor; restoreAnchor=anchor; restoreSize=savedSize;
         }
         connect(qApp, &QGuiApplication::screenAdded, this, [this](QScreen *) {
             refreshMonitors();
             QTimer::singleShot(300,this,[this]{
                 if(disconnected.isEmpty())return;
-                for(auto *s:QGuiApplication::screens())if(s->name()==disconnected){
-                    savedMonitor=disconnected; disconnected.clear(); anchor=restoreAnchor;
+                for(auto *s:QGuiApplication::screens())if(matches(s, disconnected)){
+                    savedMonitor=s->name(); disconnected.clear(); anchor=restoreAnchor;
                     savedSize=restoreSize; userResize=false; settle.stop();
-                    if(normal()) place(s);
+                    if(normal()) { place(s); applyMode(); }
                     else if(!isVisible()) initialized=false;
                     savePrefs();break;
                 }
             });
         });
         connect(qApp, &QGuiApplication::screenRemoved, this, [this](QScreen *removed) {
-            if(disconnected.isEmpty() && removed->name()==savedMonitor){
-                disconnected=savedMonitor; restoreAnchor=anchor; restoreSize=savedSize;settle.stop();
-            }
             refreshMonitors();
-            if (isFullScreen())
-                leaveFullscreen();
-            schedulePlacement();
+            if (!disconnected.isEmpty() || !matches(removed, savedMonitor)) return;
+            pendingMode = currentMode();
+            disconnected = savedMonitor;
+            restoreAnchor = anchor;
+            restoreSize = savedSize;
+            settle.stop();
+            if (isFullScreen()) leaveFullscreen();
+            if (isMaximized()) showNormal();
+            QTimer::singleShot(0, this, [this] {
+                if (!disconnected.isEmpty()) place(QGuiApplication::primaryScreen());
+            });
         });
         settle.setSingleShot(true);
         connect(&settle, &QTimer::timeout, this, [this] { rememberWindow(); });
@@ -410,6 +439,7 @@ class MultiviewWindow final : public QMainWindow {
             menu.addAction(pinned);
             menu.addAction(automatic);
             menu.addAction(manual);
+            menu.addAction(restoreAction);
             menu.addAction("창 모드 (Esc)", this, [this] { leaveFullscreen(); });
             menu.addAction("닫기", this, [this] { close(); });
             menu.exec(mapToGlobal(pos));
@@ -437,6 +467,14 @@ class MultiviewWindow final : public QMainWindow {
                     meBox->addItem(name);
                 else if (meBox->itemText(n + 1) != name)
                     meBox->setItemText(n + 1, name);
+            }
+            if (!pendingBank.isEmpty() && !banks.isEmpty()) {
+                const int index = meBox->findText(pendingBank);
+                pendingBank.clear();
+                if (index > 0) {
+                    meBox->setCurrentIndex(index);
+                    me = index - 1;
+                }
             }
             if (me >= banks.size()) {
                 meBox->setCurrentIndex(0);
@@ -531,7 +569,25 @@ class MultiviewWindow final : public QMainWindow {
                                                                      : "⚠ " + list(diff)));
         }
     }
+    void reopen(const QString &mode) {
+        pendingMode = mode;
+        pendingBank = QSettings(prefPath(), QSettings::IniFormat).value("windowBank").toString();
+        show();
+    }
+    void saveSession() {
+        if (ending) return;
+        ending = true;
+        if (settle.isActive() && normal()) rememberWindow();
+        if (isVisible()) savePrefs();
+        QSettings prefs(prefPath(), QSettings::IniFormat);
+        prefs.setValue("windowOpen", restoreAction->isChecked() && isVisible());
+        if (isVisible()) {
+            prefs.setValue("windowMode", pendingMode.isEmpty() ? currentMode() : pendingMode);
+            prefs.setValue("windowBank", meBox->currentIndex() > 0 ? meBox->currentText() : pendingBank);
+        }
+    }
     void shutdown() {
+        saveSession();
         canvas->suspend();
         close();
     }
@@ -553,6 +609,11 @@ class MultiviewWindow final : public QMainWindow {
         QMainWindow::closeEvent(event);
         if (!event->isAccepted())
             return;
+        if (!ending) {
+            pendingMode.clear();
+            pendingBank.clear();
+            QSettings(prefPath(), QSettings::IniFormat).setValue("windowOpen", false);
+        }
         outputs->onHidden();
         canvas->suspend();
         // Qt may recreate native child windows on reopen. Never reuse a swap
@@ -586,10 +647,11 @@ class MultiviewWindow final : public QMainWindow {
                 pin();
                 auto screens = QGuiApplication::screens();
                 auto idx = monitors->findData(savedMonitor);
-                place(idx >= 0 ? screens.value(idx) : screen());
+                place(disconnected.isEmpty() && idx >= 0 ? screens.value(idx) : QGuiApplication::primaryScreen());
+                applyMode();
                 schedulePlacement();
                 layoutKey.clear();
-                if (meBox->currentIndex() > 0) {
+                if (!pendingBank.isEmpty() || meBox->currentIndex() > 0) {
                     syncLink();
                     if (meBox->currentIndex() > 0)
                         return;
@@ -624,6 +686,7 @@ class MultiviewWindow final : public QMainWindow {
             return;
         auto *display = screen();
         savedMonitor = display->name();
+        if (disconnected.isEmpty()) savedId = monitorId(display);
         monitors->setCurrentIndex(monitors->findData(savedMonitor));
         auto margins = visibleFrame();
         anchor =
@@ -634,10 +697,11 @@ class MultiviewWindow final : public QMainWindow {
         userResize = false;
         savePrefs();
     }
-    QString prefPath() const { return QFileInfo(settingsPath()).dir().filePath("window.ini"); }
+    QString prefPath() const { return windowPrefsPath(); }
     void savePrefs() {
         QSettings prefs(prefPath(), QSettings::IniFormat);
         prefs.setValue("screen", disconnected.isEmpty()?savedMonitor:disconnected);
+        prefs.setValue("screenId", savedId);
         prefs.setValue("offset", disconnected.isEmpty()?anchor:restoreAnchor);
         prefs.setValue("canvas", disconnected.isEmpty()?savedSize:restoreSize);
         prefs.setValue("portrait", config.portrait);
@@ -798,21 +862,37 @@ class MultiviewWindow final : public QMainWindow {
         if (!savedSize.isValid() || (!fit->isChecked() && userResize))
             savedSize = video;
         savedMonitor = display->name();
+        if (disconnected.isEmpty()) savedId = monitorId(display);
         monitors->setCurrentIndex(monitors->findData(savedMonitor));
         if (pinned->isChecked())
             pin();
         placing = false;
     }
+    void changeEvent(QEvent *event) override {
+        QMainWindow::changeEvent(event);
+        if (event->type() != QEvent::WindowStateChange || !initialized || ending) return;
+        // The native resize while leaving fullscreen/maximized is not a user drag.
+        settle.stop();
+        userResize = false;
+        if (!normal()) return;
+        returning = true;
+        QTimer::singleShot(0, this, [this] {
+            returning = false;
+            if (!normal() || ending) return;
+            updateMenu();
+            place();
+        });
+    }
     void resizeEvent(QResizeEvent *e) override {
         QMainWindow::resizeEvent(e);
-        if (!normal() || placing)
+        if (!normal() || placing || returning)
             return;
         userResize = true;
         settle.start(130);
     }
     void moveEvent(QMoveEvent *e) override {
         QMainWindow::moveEvent(e);
-        if (normal() && !placing)
+        if (normal() && !placing && !returning)
             settle.start(130);
     }
     bool nativeEvent(const QByteArray &kind, void *message, qintptr *result) override {
@@ -858,6 +938,23 @@ class MultiviewWindow final : public QMainWindow {
         reveal();
         schedulePlacement();
     }
+    bool matches(QScreen *s, const QString &name) const {
+        return s && (savedId.isEmpty() ? s->name() == name : monitorId(s) == savedId);
+    }
+    QString currentMode() const {
+        if (isMinimized()) return "normal";
+        return isFullScreen() ? "full" : isMaximized() ? "max" : "normal";
+    }
+    void applyMode() {
+        if (!disconnected.isEmpty() || pendingMode.isEmpty()) return;
+        const QString mode = pendingMode;
+        pendingMode.clear();
+        if (mode == "full") enterFullscreen();
+        else if (mode == "max") showMaximized();
+    }
+    QAction *restoreAction = nullptr;
+    bool ending = false, returning = false;
+    QString pendingMode, pendingBank, savedId;
     QSet<QScreen *> watched;
     QTimer settle;
     QElapsedTimer idle;
@@ -885,9 +982,13 @@ class MultiviewWindow final : public QMainWindow {
 QPointer<MultiviewWindow> window;
 QPointer<QAction> menuAction;
 void frontendEvent(enum obs_frontend_event event, void *) {
-    if(event==OBS_FRONTEND_EVENT_FINISHED_LOADING&&!window&&mv::Outputs::hasRestore()){
-        window=new MultiviewWindow;
+    if (event == OBS_FRONTEND_EVENT_FINISHED_LOADING && !window) {
+        QSettings prefs(windowPrefsPath(), QSettings::IniFormat);
+        const bool open = prefs.value("restoreWindow", true).toBool() && prefs.value("windowOpen", false).toBool();
+        if (open || mv::Outputs::hasRestore()) window = new MultiviewWindow;
+        if (open) window->reopen(prefs.value("windowMode", "normal").toString());
     }
+    if (event == OBS_FRONTEND_EVENT_SCRIPTING_SHUTDOWN && window) window->saveSession();
     if (event == OBS_FRONTEND_EVENT_EXIT) {
         if (window) {
             window->shutdown();
