@@ -1,0 +1,76 @@
+name: Publish SJ-Multiview v1.3.0
+on:
+  push:
+    branches: ['release/sj-multiview-v1.3.0']
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.repository == 'sunjoo1968-design/obs-multiview-plus'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Assemble and verify every payload file before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw+json' repos/sunjoo1968-design/obs-multiview-plus/git/blobs/89f2e859bb7d4117dbd347b6b97e34d07a51417c > sj-multiview.dll
+          gh api -H 'Accept: application/vnd.github.raw+json' repos/sunjoo1968-design/obs-multiview-plus/git/blobs/58f3ab99ae30e5756cbeba7a5d9d06129ca93bdd > README.md
+          gh release download obs-link-multiview-v1.2.2 --repo sunjoo1968-design/obs-multiview-plus --pattern 'SJ-Multiview-v1.2.2-OBS33-win64.zip' -O previous.zip
+          cat > package.ps1 <<'SCRIPT'
+          # SJ-Multiview 1.3.0 release · SunjooAn. Reuse only unchanged files from the verified 1.2.2 distribution.
+          param([Parameter(Mandatory)][string]$PreviousZip,[Parameter(Mandatory)][string]$Dll,
+                [Parameter(Mandatory)][string]$Readme,[Parameter(Mandatory)][string]$OutputZip)
+          $ErrorActionPreference='Stop'
+          if((Get-FileHash -LiteralPath $PreviousZip).Hash -ne 'B85900B340224E7B1772E51D16A872AEA3D976BAC39DAA6FDC82B1F9918751C7'){throw 'Unexpected base package'}
+          if((Get-FileHash -LiteralPath $Dll).Hash -ne 'A29F0F80D34256AA6349DB582572E17B67421540D5CF84CADA391329A6E0850B'){throw 'Unexpected DLL'}
+          $src=[IO.Compression.ZipFile]::OpenRead((Resolve-Path $PreviousZip).Path)
+          $out=[IO.Compression.ZipFile]::Open([IO.Path]::GetFullPath($OutputZip,$PWD.Path),'Create')
+          $rows=[Collections.Generic.List[string]]::new()
+          function Write-ReleaseEntry([string]$Name,[byte[]]$Bytes){
+           $entry=$out.CreateEntry($Name,[IO.Compression.CompressionLevel]::Optimal)
+           $entry.LastWriteTime=[DateTimeOffset]::new(2026,12,31,0,0,0,[TimeSpan]::Zero)
+           $stream=$entry.Open()
+           try{$stream.Write($Bytes,0,$Bytes.Length)}finally{$stream.Dispose()}
+           $rows.Add([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Bytes))+'  '+$Name)
+          }
+          try{
+           foreach($e in $src.Entries){
+            $n=$e.FullName
+            if($n -eq 'SHA256SUMS.txt'){continue}
+            if($n -eq 'plugins/sj-multiview/sj-multiview.dll'){$bytes=[IO.File]::ReadAllBytes((Resolve-Path $Dll).Path)}
+            elseif($n -eq 'README.md'){$bytes=[IO.File]::ReadAllBytes((Resolve-Path $Readme).Path)}
+            else{
+             $s=$e.Open(); $mem=[IO.MemoryStream]::new()
+             try{$s.CopyTo($mem);$bytes=$mem.ToArray()}finally{$s.Dispose();$mem.Dispose()}
+             if($n -eq 'plugins/sj-multiview/data/manifest.json'){
+              $bytes=[Text.Encoding]::UTF8.GetBytes([Text.Encoding]::UTF8.GetString($bytes).Replace('"1.2.2"','"1.3.0"'))
+             }
+            }
+            Write-ReleaseEntry $n $bytes
+           }
+           if($rows.Count -ne 1463){throw 'Unexpected entry count'}
+           Write-ReleaseEntry 'SHA256SUMS.txt' ([Text.Encoding]::UTF8.GetBytes(($rows -join [char]10)+[char]10))
+          }finally{$out.Dispose();$src.Dispose()}
+          Get-FileHash $OutputZip
+          SCRIPT
+          pwsh -NoProfile -File ./package.ps1 previous.zip sj-multiview.dll README.md SJ-Multiview-v1.3.0-OBS33-win64.zip
+          unzip -p SJ-Multiview-v1.3.0-OBS33-win64.zip SHA256SUMS.txt > hashes.txt
+          echo "a528156faea06ff0c60ec6780b586579c6021e9935cf7eb2b3294bef8232a036  hashes.txt" | sha256sum -c -
+          unzip -q SJ-Multiview-v1.3.0-OBS33-win64.zip -d verify
+          (cd verify && sha256sum --quiet -c SHA256SUMS.txt)
+          cat > notes.md <<'NOTES'
+          ## SJ-Multiview v1.3.0
+          
+          SunjooAn · OBS 33 · Windows x64
+          
+          - 레이아웃 설정 → 보조 화면에서 고화질(OBS 원본), 균형(30 fps), 저부하(12 fps), 자동(30/12 fps), 직접 설정(1~60 fps)을 선택합니다. 기존 배치는 균형으로 열립니다. 모든 보조 화면의 움직임을 기존처럼 보려면 고화질을 선택하세요.
+          - 프로그램, 프리뷰, 빨강·초록 탈리가 켜진 칸은 OBS 원본 속도를 유지합니다. 보조 화면은 OBS 프레임 속도 안에서 지정한 속도로 표시합니다. 숨김과 최소화 상태에서는 표시를 쉽니다.
+          - 자동 모드는 OBS 평균 렌더 시간이 프레임 예산의 80%를 3회 연속 넘으면 보조 화면을 12 fps로 낮추고, 50% 미만이 25회 이어지면 30 fps로 복귀합니다.
+          - 로컬 표시만 조절합니다. 녹화, 방송, 무선 출력의 FPS 설정과 기존 단축키는 변경하지 않습니다. 새 설정은 레이아웃과 함께 저장됩니다.
+          - OBS를 종료하고 SJ-Manager에서 업데이트하세요. 수동 설치 시 plugins/sj-multiview 폴더를 통째로 사용하세요. 기존 무선 구성 요소와 라이선스는 1.2.2와 동일합니다.
+          - OBS 33.0.3, 60 fps, 합성 입력 16개로 두 번씩 측정한 OBS 프로세스 평균입니다. 기존 → 균형 → 저부하 순으로 CPU 0.677% → 0.444% → 0.452%, GPU 최대 엔진 3.076% → 1.603% → 1.046%였습니다. 실제 카메라와 방송 환경에 따라 달라집니다.
+          - 설정 저장, 창 재열기, 장면 모음 전환을 확인했습니다. 전체 OBS 종료 로그에 부하 시험은 구버전과 신버전 모두 잔여 할당 1건, 별도 UI 시험은 2건이 보고됐습니다. 원인은 확인되지 않았습니다. 실장비 장시간 송출은 미검증입니다.
+          NOTES
+          gh release create obs-link-multiview-v1.3.0 SJ-Multiview-v1.3.0-OBS33-win64.zip --repo sunjoo1968-design/obs-multiview-plus --target 6cf71a8965a156bd09849dbccd871e68ad1891ba --title 'SJ-Multiview v1.3.0' --notes-file notes.md --latest
