@@ -146,6 +146,7 @@ QJsonObject toJson(const LayoutConfig &c)
                                  {"x", t.x}, {"y", t.y}, {"w", t.w}, {"h", t.h}});
     return {{"version", 2}, {"portrait", c.portrait}, {"showNames", c.showNames},
             {"clickSwitch", c.clickSwitch}, {"doubleClickTransition", c.doubleClickTransition},
+            {"performanceMode", int(c.performance)}, {"auxiliaryFps", c.auxiliaryFps},
             {"columns", c.columns}, {"rows", c.rows}, {"tiles", tiles}};
 }
 bool fromJson(const QJsonObject &o, LayoutConfig &config, QString *error)
@@ -157,6 +158,12 @@ bool fromJson(const QJsonObject &o, LayoutConfig &config, QString *error)
     if (!readInt(o, "columns", c.columns) || !readInt(o, "rows", c.rows)) return fail(QStringLiteral("격자 크기가 정수가 아닙니다."));
     for (const char *key : {"portrait", "showNames", "clickSwitch", "doubleClickTransition"})
         if (!o.value(QLatin1String(key)).isBool()) return fail(QStringLiteral("설정의 논리값 형식이 잘못되었습니다."));
+    int mode = int(Performance::Balanced);
+    if (o.contains("performanceMode") && (!readInt(o, "performanceMode", mode) ||
+        mode < 0 || mode > int(Performance::Custom))) return fail(QStringLiteral("성능 모드 값 오류"));
+    if (o.contains("auxiliaryFps") && (!readInt(o, "auxiliaryFps", c.auxiliaryFps) ||
+        c.auxiliaryFps < 1 || c.auxiliaryFps > 60)) return fail(QStringLiteral("보조 화면 FPS 값 오류"));
+    c.performance = Performance(mode);
     c.portrait = o["portrait"].toBool(); c.showNames = o["showNames"].toBool();
     c.clickSwitch = o["clickSwitch"].toBool(); c.doubleClickTransition = o["doubleClickTransition"].toBool();
     if (!o["tiles"].isArray()) return fail(QStringLiteral("칸 목록이 없습니다."));

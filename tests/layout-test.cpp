@@ -10,6 +10,46 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
     int failures = 0;
     auto check = [&](bool pass, const char *name) { if (!pass) { qCritical() << "FAIL:" << name; ++failures; } };
+    {
+        using namespace mv;
+        auto json = toJson(defaultLayout());
+        json.remove("performanceMode");
+        json.remove("auxiliaryFps");
+        LayoutConfig c;
+        check(fromJson(json, c) && c.performance == Performance::Balanced, "legacy layout");
+        for (int i = 0; i <= 4; ++i) {
+            c.performance = Performance(i);
+            c.auxiliaryFps = 17;
+            LayoutConfig copy;
+            check(fromJson(toJson(c), copy) && copy.performance == c.performance && copy.auxiliaryFps == 17, "rate round trip");
+            check(displayRate(c.performance, true, false, 17, true) == 0, "primary always native");
+            check(displayRate(c.performance, false, true, 17, true) == 0, "active always native");
+        }
+        json["performanceMode"] = 5;
+        check(!fromJson(json, c), "invalid mode");
+        json["performanceMode"] = 4;
+        for (double bad : {-1., 0., 0.5, 61.}) {
+            json["auxiliaryFps"] = bad;
+            check(!fromJson(json, c), "invalid cap");
+        }
+        LoadGate load;
+        load.sample(.9); load.sample(.9);
+        check(!load.busy, "ignore short spikes");
+        load.sample(.9);
+        check(load.busy && displayRate(Performance::Automatic, false, false, 15, load.busy) == 12, "shed load");
+        for (int i = 0; i < 24; ++i) load.sample(.3);
+        check(load.busy, "slow recovery");
+        load.sample(.3);
+        check(!load.busy, "recover");
+        for (int hz : {24, 30, 50, 60, 120}) for (int rate : {1, 12, 15, 17, 30, 60}) {
+            DisplayClock clock;
+            int count = 0;
+            for (int i = 0; i < hz * 10; ++i) count += clock.due(rate, 1.f / hz);
+            check(std::abs(count - 10 * std::min(hz, rate)) <= 1, "cap cadence");
+            check(!clock.due(-1, 1.) && !clock.due(-1, 1.), "hidden");
+            check(clock.due(rate, .001) && clock.due(0, .001), "resume and promote immediately");
+        }
+    }
     for(double dpi:{1.,1.25,1.5}) for(bool portrait:{true,false}) {
         int w=qRound(1920/dpi),h=qRound(1080/dpi)-96;
         auto fit=mv::fitCanvas(w,h,portrait);

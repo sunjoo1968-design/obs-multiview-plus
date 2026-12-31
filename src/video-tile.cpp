@@ -192,6 +192,7 @@ VideoTile::~VideoTile()
     obs_frontend_remove_event_callback(frontendEvent, this);
     timer_->stop();
     if (display_) {
+        obs_remove_tick_callback(tick, this);
         obs_display_remove_draw_callback(display_, draw, this);
         obs_display_destroy(display_);
         display_ = nullptr;
@@ -232,8 +233,7 @@ void VideoTile::suspend()
     resourceMonitor_.reset();
     suspended_ = true;
     timer_->stop();
-    if (display_)
-        obs_display_set_enabled(display_, false);
+    rate_.store(-1, std::memory_order_relaxed);
     releaseSource();
 }
 
@@ -261,8 +261,7 @@ void VideoTile::hideEvent(QHideEvent *event)
 {
     resourceMonitor_.reset();
     timer_->stop();
-    if (display_)
-        obs_display_set_enabled(display_, false);
+    rate_.store(-1, std::memory_order_relaxed);
     releaseSource();
     QWidget::hideEvent(event);
 }
@@ -280,6 +279,7 @@ void VideoTile::createDisplay()
         return;
     void *nativeWindow=reinterpret_cast<void *>(surface_->winId());
     if(display_ && displayWindow_!=nativeWindow){
+        obs_remove_tick_callback(tick, this);
         obs_display_remove_draw_callback(display_,draw,this);
         obs_display_destroy(display_);
         display_=nullptr;
@@ -300,8 +300,11 @@ void VideoTile::createDisplay()
             blog(LOG_INFO, "[mv-display] tile=%p kind=%d hwnd=%p create=%p size=%ux%u rect=%d,%d,%d,%d exposed=%d",
                  static_cast<void *>(this), int(config_.kind), info.window.hwnd, static_cast<void *>(display_), width, height,
                  surface_->x(), surface_->y(), surface_->width(), surface_->height(), int(surface_->windowHandle()->isExposed()));
-        if (display_)
+        if (display_) {
             obs_display_add_draw_callback(display_, draw, this);
+            clock_ = {};
+            obs_add_tick_callback(tick, this);
+        }
         else {
             message_->setText(QStringLiteral("영상 표시 장치를 만들 수 없습니다"));
             message_->show();
@@ -312,8 +315,15 @@ void VideoTile::createDisplay()
         obs_display_size(display_, &w, &h);
         if (w != width || h != height) obs_display_resize(display_, width, height);
     }
-    if (display_ && !obs_display_enabled(display_))
-        obs_display_set_enabled(display_, true);
+}
+
+void VideoTile::tick(void *data, float elapsed)
+{
+    auto *tile = static_cast<VideoTile *>(data);
+    const int rate = tile->rate_.load(std::memory_order_relaxed);
+    const bool enabled = tile->clock_.due(rate, elapsed);
+    if (obs_display_enabled(tile->display_) != enabled)
+        obs_display_set_enabled(tile->display_, enabled);
 }
 
 bool VideoTile::eventFilter(QObject *watched, QEvent *event)
@@ -385,7 +395,7 @@ void VideoTile::frontendEvent(obs_frontend_event event, void *data)
 void VideoTile::refresh(BusState *shared)
 {
     if (!offscreen_ && window()->isMinimized()) {
-        if (display_ && obs_display_enabled(display_)) obs_display_set_enabled(display_, false);
+        rate_.store(-1, std::memory_order_relaxed);
         return;
     }
     if (suspended_ || (!offscreen_ && !isVisible()))
@@ -472,12 +482,19 @@ void VideoTile::refresh(BusState *shared)
     if (!sourceChanged && next) obs_source_release(next);
     const bool video = isVideo(config_.kind) && (program || next);
     surface_->setVisible(video);
-    if (!offscreen_ && video && (!display_ || !obs_display_enabled(display_)))
-        createDisplay();
+    if (!offscreen_ && video) {
+        if (mode_ == Performance::Automatic && shared) {
+            const auto interval = obs_get_frame_interval_ns();
+            if (interval) load_.sample(double(obs_get_average_frame_time_ns()) / interval);
+        }
+        const bool primary = config_.kind == TileKind::Program || config_.kind == TileKind::Preview;
+        const int rate = displayRate(mode_, primary, red || green, auxiliaryFps_, load_.busy);
+        if (rate_.exchange(rate, std::memory_order_relaxed) < 0 || !display_)
+            createDisplay();
+    }
     message_->setVisible(!video);
     if (!video) {
-        if (display_)
-            obs_display_set_enabled(display_, false);
+        rate_.store(-1, std::memory_order_relaxed);
         if (stats)
             updateStats();
         else if (config_.kind == TileKind::Clock) {

@@ -6,6 +6,7 @@
 #include <QImage>
 #include <obs.h>
 #include <obs-frontend-api.h>
+#include <atomic>
 #include <mutex>
 #include <memory>
 #include <functional>
@@ -22,6 +23,7 @@ public:
     VideoTile(const TileConfig &config, bool showNames, QWidget *parent = nullptr);
     ~VideoTile() override;
     void setClickOptions(bool single, bool doubleTransition);
+    void setPerformance(Performance mode, int fps) { mode_ = mode; auxiliaryFps_ = fps; }
     void suspend();
     std::function<void()> linkedClick;
     int busFlags() const { return tallyStyle_; }
@@ -52,6 +54,13 @@ private:
     QLabel *message_ = nullptr;
     QTimer *timer_ = nullptr;
     std::shared_ptr<ResourceMonitor> resourceMonitor_;
+    // GUI publishes a rate, the OBS video thread alone gates the swap chain.
+    Performance mode_ = Performance::Balanced;
+    int auxiliaryFps_ = 15;
+    LoadGate load_;
+    DisplayClock clock_;
+    std::atomic<int> rate_{-1};
+    static void tick(void *, float);
     obs_display_t *display_ = nullptr;
     void *displayWindow_ = nullptr;
     bool resizePending_ = false;

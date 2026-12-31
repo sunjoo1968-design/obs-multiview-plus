@@ -1,4 +1,5 @@
 #pragma once
+#include "display-rate.hpp"
 #include <QJsonObject>
 #include <QString>
 #include <QVector>
@@ -27,6 +28,8 @@ struct LayoutConfig {
     bool doubleClickTransition = false;
     int columns = 4, rows = 4;
     QVector<TileConfig> tiles;
+    Performance performance = Performance::Balanced;
+    int auxiliaryFps = 15;
 };
 LayoutConfig defaultLayout();
 LayoutConfig presetLayout(QString id, bool portrait);

@@ -1,6 +1,7 @@
 #pragma once
 #include "layout-model.hpp"
 #include <QDialog>
+class QSpinBox;
 class QCheckBox;
 class QComboBox;
 class QTableWidget;
@@ -18,6 +19,8 @@ private:
     LayoutConfig geometry_;
     bool loading_ = false;
     LayoutPreview *preview_;
+    QComboBox *performance_;
+    QSpinBox *fps_;
     QComboBox *ratio_;
     QComboBox *preset_;
     QCheckBox *names_;

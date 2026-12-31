@@ -346,7 +346,15 @@ void editSettings()
         auto *table = dialog->findChild<QTableWidget *>();
         record("settings_table_default_10", table && table->rowCount() == 10);
         record("settings_four_columns", table && table->columnCount() == 4);
-        record("no_coordinate_spinboxes", dialog->findChildren<QSpinBox *>().isEmpty());
+        auto *mode = dialog->findChild<QComboBox *>("performanceMode");
+        auto *fps = dialog->findChild<QSpinBox *>("auxiliaryFps");
+        record("no_coordinate_spinboxes", fps && dialog->findChildren<QSpinBox *>().size() == 1);
+        record("balanced_default", mode && mode->currentIndex() == 1 && fps && !fps->isEnabled());
+        if (mode && fps) {
+            mode->setCurrentIndex(4);
+            record("custom_rate", fps->isEnabled() && fps->minimum() == 1 && fps->maximum() == 60);
+            mode->setCurrentIndex(1);
+        }
         if (table) {
             auto *kind = qobject_cast<QComboBox *>(table->cellWidget(0, 0));
             record("source_kind_preserved", kind && kind->findText(QStringLiteral("소스")) >= 0);

@@ -98,6 +98,7 @@ class Canvas final : public QWidget {
         layout = config;
         for (const auto &entry : layout.tiles) {
             auto *tile = new mv::VideoTile(entry, layout.showNames, this);
+            tile->setPerformance(layout.performance, layout.auxiliaryFps);
             tile->setClickOptions(layout.clickSwitch, layout.doubleClickTransition);
             tiles.push_back(tile);
             tile->show();
@@ -505,6 +506,8 @@ class MultiviewWindow final : public QMainWindow {
         snapshot = QJsonDocument(state).toJson(QJsonDocument::Compact);
         mv::LayoutConfig grid;
         grid.portrait = config.portrait;
+        grid.performance = config.performance;
+        grid.auxiliaryFps = config.auxiliaryFps;
         int count = int(cams.size());
         grid.columns = std::max(1, int(std::ceil(std::sqrt(count))));
         grid.rows = std::max(1, (count + grid.columns - 1) / grid.columns);

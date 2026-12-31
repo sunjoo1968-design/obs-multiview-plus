@@ -4,6 +4,7 @@
 #include "version.hpp"
 #include <obs.h>
 #include <QCheckBox>
+#include <QSpinBox>
 #include <QComboBox>
 #include "search-combo.hpp"
 #include <QDialogButtonBox>
@@ -60,6 +61,23 @@ SettingsDialog::SettingsDialog(QWidget *parent, const LayoutConfig &config) : QD
     doubleClick_ = new QCheckBox(QStringLiteral("더블 클릭 방송 전환"), this);
     options->addWidget(names_); options->addWidget(click_); options->addWidget(doubleClick_); options->addStretch();
     root->addLayout(options);
+    auto *rates = new QHBoxLayout;
+    performance_ = new QComboBox(this);
+    performance_->setObjectName("performanceMode");
+    performance_->addItems({"고화질 · OBS 원본", "균형 · 30 fps", "저부하 · 12 fps", "자동 · 30 / 12 fps", "직접 설정"});
+    fps_ = new QSpinBox(this);
+    fps_->setObjectName("auxiliaryFps");
+    fps_->setRange(1, 60);
+    fps_->setSuffix(" fps");
+    connect(performance_, &QComboBox::currentIndexChanged, this, [this](int i) {
+        fps_->setEnabled(i == int(Performance::Custom));
+    });
+    rates->addWidget(new QLabel("보조 화면", this));
+    rates->addWidget(performance_);
+    rates->addWidget(fps_);
+    rates->addWidget(new QLabel("프로그램 · 프리뷰 · 탈리 활성 칸은 원본 속도 유지", this));
+    rates->addStretch();
+    root->addLayout(rates);
     auto *help = new QLabel(QStringLiteral("왼쪽 배치에서 칸을 드래그하여 위치를 바꾸세요. 큰 화면을 작은 화면 영역으로 옮기면 두 영역 전체가 교환됩니다.\n클릭: 스튜디오 모드에서는 프리뷰 선택, 일반 모드에서는 현재 장면 변경. 더블 클릭 전환은 별도 옵션입니다."), this);
     help->setWordWrap(true);help->setProperty("sjMuted",true);
     click_->setToolTip(help->text());doubleClick_->setToolTip(help->text());
@@ -104,7 +122,7 @@ SettingsDialog::SettingsDialog(QWidget *parent, const LayoutConfig &config) : QD
     connect(applyPreset, &QPushButton::clicked, this, [this] {
         if (QMessageBox::question(this, QStringLiteral("프리셋 적용"), QStringLiteral("현재 칸 배치와 소스 선택을 프리셋으로 바꾸시겠습니까?")) != QMessageBox::Yes) return;
         auto c = presetLayout(preset_->currentData().toString(), ratio_->currentIndex() == 1);
-        c.showNames = names_->isChecked(); c.clickSwitch = click_->isChecked(); c.doubleClickTransition = doubleClick_->isChecked(); load(c);
+        c.showNames = names_->isChecked(); c.clickSwitch = click_->isChecked(); c.doubleClickTransition = doubleClick_->isChecked(); c.performance = Performance(performance_->currentIndex()); c.auxiliaryFps = fps_->value(); load(c);
     });
     connect(add, &QPushButton::clicked, this, [this] {
         if (table_->rowCount() >= 16) { QMessageBox::information(this, QStringLiteral("칸 제한"), QStringLiteral("최대 16칸까지 사용할 수 있습니다.")); return; }
@@ -133,6 +151,9 @@ SettingsDialog::SettingsDialog(QWidget *parent, const LayoutConfig &config) : QD
 void SettingsDialog::load(const LayoutConfig &c)
 {
     loading_ = true; geometry_ = c;
+    performance_->setCurrentIndex(int(c.performance));
+    fps_->setValue(c.auxiliaryFps);
+    fps_->setEnabled(c.performance == Performance::Custom);
     ratio_->setCurrentIndex(c.portrait ? 1 : 0); names_->setChecked(c.showNames);
     click_->setChecked(c.clickSwitch); doubleClick_->setChecked(c.doubleClickTransition);
     table_->setRowCount(0);
@@ -187,7 +208,7 @@ void SettingsDialog::populateSources(int row, const QString &uuid)
 }
 LayoutConfig SettingsDialog::resultConfig() const
 {
-    LayoutConfig c = geometry_; c.tiles.clear(); c.portrait = ratio_->currentIndex() == 1; c.showNames = names_->isChecked();
+    LayoutConfig c = geometry_; c.performance = Performance(performance_->currentIndex()); c.auxiliaryFps = fps_->value(); c.tiles.clear(); c.portrait = ratio_->currentIndex() == 1; c.showNames = names_->isChecked();
     c.clickSwitch = click_->isChecked(); c.doubleClickTransition = doubleClick_->isChecked();
     for (int row = 0; row < table_->rowCount(); ++row) {
         TileConfig t = geometry_.tiles.value(row); t.kind = static_cast<TileKind>(static_cast<QComboBox *>(table_->cellWidget(row, 0))->currentIndex());
